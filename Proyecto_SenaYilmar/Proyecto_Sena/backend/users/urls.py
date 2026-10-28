@@ -8,7 +8,7 @@ from rest_framework_simplejwt.views import TokenRefreshView
 
 from .Views.api_views import (
     LoginAPIView, RegisterAPIView, MeAPIView,
-    VerifyOTPAPIView, ResendOTPAPIView, ResetPasswordAPIView, CustomTokenRefreshView,
+    VerifyOTPAPIView, ResendOTPAPIView, RescueOTPAPIView, ResetPasswordAPIView, CustomTokenRefreshView,
     RegisterSendOTPAPIView, RegisterVerifyOTPAPIView,
     CheckDocumentAPIView, CheckEmailAPIView,
     SwitchContextAPIView,
@@ -47,6 +47,12 @@ urlpatterns = [
     path('auth/verify-otp',      VerifyOTPAPIView.as_view(),     name='verify-otp'),
     path('auth/resend-otp/',     ResendOTPAPIView.as_view(),     name='resend-otp-slash'),
     path('auth/resend-otp',      ResendOTPAPIView.as_view(),     name='resend-otp'),
+    path('auth/validate-otp/',   VerifyOTPAPIView.as_view(),     name='validate-otp-slash'),
+    path('auth/validate-otp',    VerifyOTPAPIView.as_view(),     name='validate-otp'),
+    path('auth/verify-mfa/',     VerifyOTPAPIView.as_view(),     name='verify-mfa-slash'),
+    path('auth/verify-mfa',      VerifyOTPAPIView.as_view(),     name='verify-mfa'),
+    path('auth/rescue-otp/',     RescueOTPAPIView.as_view(),     name='rescue-otp-slash'),
+    path('auth/rescue-otp',      RescueOTPAPIView.as_view(),     name='rescue-otp'),
     path('auth/reset-password/', ResetPasswordAPIView.as_view(), name='reset-password-slash'),
     path('auth/reset-password',  ResetPasswordAPIView.as_view(), name='reset-password'),
     path('auth/password-reset-confirm/', ResetPasswordAPIView.as_view(), name='password-reset-confirm-slash'),

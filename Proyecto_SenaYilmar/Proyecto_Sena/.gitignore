@@ -1,62 +1,52 @@
-# Python
-venv/
-.venv/
-env/
-__pycache__/
-*.pyc
-*.pyo
-*.pyo
-*.pyd
-
-# Django
-db.sqlite3
-*.tar.gz
-media_source/
-staticfiles/
-
-# Node
+# Node & Frontend
 node_modules/
 **/node_modules/
 dist/
+**/dist/
 build/
+**/build/
 .next/
 **/frontend_node_modules/
 
-# Env & Secrets
+# Python & Backend
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*$py.class
+venv/
+**/venv/
+.venv/
+**/.venv/
+env/
+**/env/
+*.tar.gz
+media_source/
+db.sqlite3
+
+# Environment & Secrets
 .env
-.env.*
-*.env
+**/.env
 *.env.local
-!.env.example
+*.env.*.local
 
-# SSL & Certificados
-certbot/
-certbot/conf/
-certbot/www/
-**/certbot/
-
-# Proxy & Logs
-proxy/logs/
-**/proxy/logs/
-*.log
-**/*.log
-logs/
-
-# Archives & Large files
+# Archives
 *.zip
 **/*.zip
-backend/*.zip
-backend/**/*.zip
 
-# Docker volumes
+# Logs & temp
+*.log
+**/logs/
+npm-debug.log*
+yarn-debug.log*
+
+# Docker local volumes & persistence
 postgres_data/
+**/postgres_data/
 minio_data/
-worklex_data/
+**/minio_data/
 
 # OS & IDE
 .DS_Store
 Thumbs.db
-.vscode/
 .idea/
-minio-local/
-frontend/dist/
+.vscode/

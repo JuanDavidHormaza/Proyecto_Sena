@@ -16,15 +16,11 @@ export const TOKEN_EXPIRED_MESSAGE = 'Tu sesión expiró. Inicia sesión nuevame
 
 /** Claves de sesión que antes se guardaban (de forma persistente) en localStorage. */
 const LEGACY_LOCAL_STORAGE_KEYS = [
-  'accessToken', 'access_token', 'refreshToken', 'refresh_token', 'token',
-  'user', 'user_data', 'userData', 'userId', 'userName', 'userRole', 'userEmail', 'userAvatar',
-  'userPermissions', 'userProgram', 'userEnrolledPrograms', 'roles',
-  'active_role', 'activeRole', 'active_context', 'is_dual_role', 'isDualRole',
+  'user_data', 'userData', 'active_context',
   'activeFichaId', 'activeProgram',
   'quizScore', 'quizLevel', 'totalQuestions', 'correctAnswers', 'quizDuration', 'quizAnswers',
   'lastTestResult', 'lastTestSummary', 'studyStreak', 'studyLastActiveDate',
-  'worklex_last_active', 'last_activity_time', 'auth_sync_event',
-  'reset_email', 'recover_email', 'resetEmail', 'recover_step',
+  'worklex_last_active', 'reset_email', 'recover_email', 'resetEmail', 'recover_step',
 ];
 
 /**
@@ -103,7 +99,10 @@ export function readRawAccessToken(): string | null {
     return (
       sessionStorage.getItem('accessToken') ||
       sessionStorage.getItem('access_token') ||
-      sessionStorage.getItem('token')
+      sessionStorage.getItem('token') ||
+      localStorage.getItem('accessToken') ||
+      localStorage.getItem('access_token') ||
+      localStorage.getItem('token')
     );
   } catch {
     return null;

@@ -13,7 +13,7 @@ Herramienta institucional desarrollada para el SENA para el aprendizaje de ingl�
 
 ## 🚀 Despliegue en 1 Solo Clic (Recomendado)
 
-En la raíz del proyecto o dentro de `Proyecto_SenaYilmar/Proyecto_Sena`, ejecuta:
+En la raíz del proyecto, ejecuta:
 
 ### En Windows (Doble clic o desde CMD / Terminal):
 ```cmd
@@ -37,13 +37,14 @@ El script se encarga automáticamente de:
 
 ## 🛠️ Despliegue Estándar con Docker Compose
 
-Gracias a la unificación configurada en el archivo `.env`, ya no es necesario concatenar múltiples banderas `-f`:
-
 ```bash
-# 1. Crear la red compartida (si aún no existe)
+# 1. Acceder al directorio del proyecto
+cd Proyecto_SenaYilmar\Proyecto_Sena
+
+# 2. Crear la red compartida (si aún no existe)
 docker network create worklex_network
 
-# 2. Levantar toda la infraestructura unificada
+# 3. Levantar toda la infraestructura unificada
 docker compose up -d --build
 ```
 
@@ -62,16 +63,3 @@ docker compose up -d --build
 | **Keycloak Auth** | [http://localhost:8080](http://localhost:8080) | Gestión de Identidad y Acceso | `admin` / `Admin123*` |
 | **HashiCorp Vault** | [http://localhost:8200](http://localhost:8200) | Almacenamiento Seguro de Secretos | - |
 | **PostgreSQL** | `localhost:5432` | Base de datos persistente (BD: `SENA`) | `admin` / `Admin123*` |
-
----
-
-## 🛑 Detener el Entorno
-
-```bash
-docker compose down
-```
-
-Para reiniciar desde cero eliminando volúmenes temporales:
-```bash
-docker compose down -v
-```

@@ -27,7 +27,16 @@ interface ToastContextValue {
   removeToast: (id: string) => void;
 }
 
-const ToastContext = createContext<ToastContextValue | null>(null);
+const defaultToastContext: ToastContextValue = {
+  showToast: () => {},
+  success: () => {},
+  warning: () => {},
+  error: () => {},
+  info: () => {},
+  removeToast: () => {},
+};
+
+const ToastContext = createContext<ToastContextValue>(defaultToastContext);
 
 let globalToastHandler: ((type: ToastType, message: string, title?: string, action?: ToastAction, duration?: number) => void) | null = null;
 
@@ -174,8 +183,5 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
 export function useToast() {
   const context = useContext(ToastContext);
-  if (!context) {
-    throw new Error("useToast must be used within a ToastProvider");
-  }
-  return context;
+  return context || defaultToastContext;
 }

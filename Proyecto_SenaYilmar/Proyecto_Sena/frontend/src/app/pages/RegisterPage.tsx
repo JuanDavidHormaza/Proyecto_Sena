@@ -129,6 +129,10 @@ export function RegisterPage() {
   const [isEmailDuplicate, setIsEmailDuplicate] = useState(false);
   const [showTermsModal, setShowTermsModal] = useState(false);
 
+  const acceptedTerms = formData.acceptTerms;
+  const setAcceptedTerms = (accepted: boolean) =>
+    setFormData((prev) => ({ ...prev, acceptTerms: accepted }));
+
   // ── Validaciones estrictas campo por campo ────────────────────────────────
   const [fieldErrors, setFieldErrors] = useState<{
     firstName?: string | null;
@@ -645,6 +649,9 @@ export function RegisterPage() {
       // Guardar tokens y sesión en el frontend
       sessionStorage.setItem("accessToken", response.access);
       sessionStorage.setItem("refreshToken", response.refresh);
+      localStorage.setItem("accessToken", response.access);
+      localStorage.setItem("refreshToken", response.refresh);
+      localStorage.setItem("user", JSON.stringify(response.user));
       sessionStorage.setItem("userName", response.user.name);
       sessionStorage.setItem("userRole", response.user.role);
       sessionStorage.setItem("userId", response.user.id);
@@ -672,7 +679,8 @@ export function RegisterPage() {
       // CASO 2: EXACTAMENTE 1 FICHA -> Redirección directa al Dashboard
       if (programs.length === 1) {
         sessionStorage.setItem("userProgram", programs[0]);
-        navigate("/dashboard");
+        localStorage.setItem("userProgram", programs[0]);
+        navigate("/dashboard", { replace: true });
         return;
       }
 
@@ -697,7 +705,7 @@ export function RegisterPage() {
       updateUser({ ...authenticatedUser, program: selectedProgram });
     }
     setShowFichaModal(false);
-    navigate("/dashboard");
+    navigate("/dashboard", { replace: true });
   };
 
   // ── Vinculación inicial de ficha y programa ───────────────────────────────
@@ -1186,37 +1194,42 @@ export function RegisterPage() {
                   </div>
                 </div>
 
-                {/* Términos y condiciones */}
-                <div className="flex items-start gap-3 my-4 p-3 bg-slate-50/70 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800 rounded-xl">
+                {/* Contenedor del Checkbox de Términos y Condiciones */}
+                <div className="flex items-start gap-3 my-4 p-3.5 bg-slate-50/90 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 rounded-xl">
                   <input
                     type="checkbox"
                     id="terms-checkbox"
-                    checked={formData.acceptTerms}
-                    onChange={(e) => setFormData({ ...formData, acceptTerms: e.target.checked })}
-                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer transition-colors"
+                    checked={acceptedTerms}
+                    onChange={(e) => setAcceptedTerms(e.target.checked)}
+                    className="mt-1 h-4 w-4 shrink-0 rounded border-slate-300 dark:border-slate-700 text-emerald-600 focus:ring-emerald-500 cursor-pointer transition-colors"
                   />
-                  <div className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed select-none">
-                    <span>Acepto los </span>
-                    <button
-                      type="button"
-                      onClick={() => setShowTermsModal(true)}
-                      className="font-medium text-emerald-600 dark:text-emerald-400 underline hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors inline cursor-pointer"
-                    >
-                      Términos de Servicio y la Política de Confidencialidad del SENA
-                    </button>
-                    <span>, autorizando el tratamiento de mis datos personales según la Ley 1581 de 2012 y el reglamento del aprendiz. </span>
+                  <label
+                    htmlFor="terms-checkbox"
+                    className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed text-left select-none m-0 p-0 block"
+                  >
+                    Acepto los{' '}
                     <a
                       href="https://portal.senasofiaplus.edu.co/index.php/seguridad/politica-de-confidencialidad"
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300 underline ml-1 cursor-pointer"
+                      className="inline font-semibold text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300 underline underline-offset-2 transition-colors cursor-pointer"
                     >
-                      <span>Ver fuente oficial</span>
-                      <svg className="w-3.5 h-3.5 inline" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      Términos de Servicio y la Política de Confidencialidad del SENA
+                    </a>
+                    , autorizando el tratamiento de mis datos personales según la Ley 1581 de 2012 y el reglamento del aprendiz.{' '}
+                    <a
+                      href="https://portal.senasofiaplus.edu.co/index.php/seguridad/politica-de-confidencialidad"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300 underline underline-offset-2 transition-colors ml-1"
+                      title="Abrir enlace oficial del SENA"
+                    >
+                      <span>(Consultar información oficial aquí)</span>
+                      <svg className="w-3.5 h-3.5 inline shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
                       </svg>
                     </a>
-                  </div>
+                  </label>
                 </div>
 
                 <div className="flex gap-3 pt-2">

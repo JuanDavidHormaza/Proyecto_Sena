@@ -28,6 +28,7 @@ export interface AuthContextType {
   token?: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
+  loading: boolean; // Alias seguro para compatibilidad
   login: (credentials: any) => Promise<ApiUser>;
   register: (data: RegisterData) => Promise<void>;
   logout: (reason?: string) => Promise<void>;
@@ -36,20 +37,31 @@ export interface AuthContextType {
   executeFullLogout: (redirectUrl?: string) => void;
 }
 
-// ─── Context & Hook Declarations (Al inicio para prevenir TDZ) ─────────────────
+// ─── Default Context Seguro (Previene "Cannot read properties of null") ─────────
 
-export const AuthContext = createContext<AuthContextType | undefined>(undefined);
+const defaultAuthContext: AuthContextType = {
+  user: null,
+  token: null,
+  isAuthenticated: false,
+  isLoading: true,
+  loading: true,
+  login: async () => { throw new Error('AuthProvider no está inicializado.'); },
+  register: async () => { throw new Error('AuthProvider no está inicializado.'); },
+  logout: async () => {},
+  updateUser: () => {},
+  executeLogout: () => {},
+  executeFullLogout: () => {},
+};
+
+export const AuthContext = createContext<AuthContextType>(defaultAuthContext);
 
 /**
  * Hook estándar para consumir el contexto de autenticación.
- * Lanza un error explícito si se invoca fuera de AuthProvider.
+ * Retorna siempre una instancia segura garantizando que nunca arroje undefined ni null.
  */
 export function useAuth(): AuthContextType {
   const context = useContext(AuthContext);
-  if (!context) {
-    throw new Error('useAuth debe ser usado dentro de un AuthProvider');
-  }
-  return context;
+  return context || defaultAuthContext;
 }
 
 // ─── Namespaces de Sesión ───────────────────────────────────────────────────
@@ -69,19 +81,15 @@ export function getSessionNamespace(role?: string): 'worklex_session_admin' | 'w
 
 // ─── Rutina de Logout Definitiva ─────────────────────────────────────────────
 
-/**
- * Protocolo estricto de Logout Definitivo:
- * 1. Purgar storages (localStorage, sessionStorage).
- * 2. Desregistrar Service Workers activos.
- * 3. Purgar CacheStorage.
- * 4. Limpiar cookies del dominio.
- * 5. Eliminar cabecera Authorization de axios.
- * 6. Redirección forzada sin historial previo (/login?logout=success).
- */
 export const executeLogout = (redirectUrl: string = '/login?logout=success'): void => {
   try {
     sessionStorage.clear();
-    localStorage.clear();
+    localStorage.removeItem('accessToken');
+    localStorage.removeItem('access_token');
+    localStorage.removeItem('refreshToken');
+    localStorage.removeItem('refresh_token');
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
 
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       navigator.serviceWorker.getRegistrations().then((regs) => {
@@ -116,7 +124,6 @@ export const executeLogout = (redirectUrl: string = '/login?logout=success'): vo
 export const logout = executeLogout;
 export const executeFullLogout = executeLogout;
 
-// Motivo por el que una sesión previa fue descartada al cargar la app.
 type SessionDropReason = 'idle_timeout' | 'session_expired' | null;
 let initialSessionDropReason: SessionDropReason = null;
 
@@ -136,19 +143,18 @@ interface AuthProviderProps {
 }
 
 export function AuthProvider({ children }: AuthProviderProps) {
-  // AUDITORÍA DE RE-HIDRATACIÓN: El estado inicial SIEMPRE es null y false.
-  // PROHIBIDO asignar usuarios por defecto o estados simulados en memoria antes de validar.
+  // Estado inicial con isLoading: true para proteger rutas privadas
   const [user, setUser] = useState<ApiUser | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
 
   // Verificación estricta de token y sesión contra el backend (/api/auth/me/)
   useEffect(() => {
     let isMounted = true;
 
     const checkAuth = async () => {
-      // Sesión descartada al cargar (token vencido / inactividad): purgar y redirigir
+      // 1. Sesión descartada al cargar (token vencido / inactividad)
       const dropReason = evaluateStoredSession();
       if (dropReason || initialSessionDropReason) {
         initialSessionDropReason = null;
@@ -167,34 +173,63 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
       const clientToken = typeof window !== 'undefined' ? getValidAccessToken() : null;
 
-      // Si no hay token en el cliente, finalizar carga como no autenticado (null, false)
+      // 2. Si no hay token en el cliente, finalizar como no autenticado de inmediato
       if (!clientToken) {
+        clearAllTokens();
+        [SESSION_NAMESPACES.ADMIN, SESSION_NAMESPACES.INSTRUCTOR, SESSION_NAMESPACES.STUDENT].forEach((ns) => {
+          sessionStorage.removeItem(ns);
+        });
+        ['userName', 'userRole', 'userId', 'userEmail', 'userProgram', 'roles', 'userAvatar'].forEach((k) => {
+          sessionStorage.removeItem(k);
+        });
         if (isMounted) {
           setUser(null);
           setToken(null);
           setIsAuthenticated(false);
           setIsLoading(false);
         }
+        const pathname = typeof window !== 'undefined' ? window.location.pathname : '';
+        const isPublicRoute = pathname === '/' || pathname === '/login' || pathname === '/register' || pathname === '/recover' || pathname.startsWith('/reset-password');
+        if (!isPublicRoute && typeof window !== 'undefined') {
+          window.location.href = '/login?reason=session_expired';
+        }
         return;
       }
 
+      // 3. Hidratación optimista desde storage mientras se valida con el servidor
       try {
-        // Validación obligatoria con el servidor
+        const cachedUserRaw = sessionStorage.getItem('user') || localStorage.getItem('user');
+        if (cachedUserRaw && isMounted) {
+          const cachedUser = JSON.parse(cachedUserRaw);
+          if (cachedUser && cachedUser.id) {
+            setUser(cachedUser);
+            setToken(clientToken);
+            setIsAuthenticated(true);
+          }
+        }
+      } catch {
+        // ignore parse error
+      }
+
+      // 4. Validación fidedigna con el backend
+      try {
         const userData = await getMe();
         if (!userData || !userData.id) {
           throw new Error('Respuesta de usuario inválida desde /api/auth/me/');
         }
 
         const activeNs = getSessionNamespace(userData.role);
-        sessionStorage.setItem(
-          activeNs,
-          JSON.stringify({
-            token: clientToken,
-            user: userData,
-            role: userData.role,
-            timestamp: Date.now(),
-          })
-        );
+        const sessionPayload = JSON.stringify({
+          token: clientToken,
+          user: userData,
+          role: userData.role,
+          timestamp: Date.now(),
+        });
+        sessionStorage.setItem(activeNs, sessionPayload);
+        sessionStorage.setItem('user', JSON.stringify(userData));
+        localStorage.setItem('user', JSON.stringify(userData));
+        localStorage.setItem('accessToken', clientToken);
+
         [SESSION_NAMESPACES.ADMIN, SESSION_NAMESPACES.INSTRUCTOR, SESSION_NAMESPACES.STUDENT].forEach((ns) => {
           if (ns !== activeNs) sessionStorage.removeItem(ns);
         });
@@ -206,7 +241,6 @@ export function AuthProvider({ children }: AuthProviderProps) {
           setIsAuthenticated(true);
         }
 
-        // Actualizar sessionStorage exclusivamente con los datos validados por Django
         sessionStorage.setItem('userName', userData.name);
         sessionStorage.setItem('userRole', userData.role);
         sessionStorage.setItem('userId', userData.id);
@@ -229,19 +263,24 @@ export function AuthProvider({ children }: AuthProviderProps) {
         if (userData.enrolledPrograms) {
           sessionStorage.setItem('userEnrolledPrograms', JSON.stringify(userData.enrolledPrograms));
         }
-      } catch (error) {
-        // AUDITORÍA DE RE-HIDRATACIÓN:
-        // Si /api/auth/me/ devuelve 401 o falla por cualquier motivo, el estado de usuario DEBE ser null.
-        // PROHIBIDO asignar usuarios por defecto o estados simulados en bloques catch.
-        console.warn('[AuthContext] Validación de sesión con /api/auth/me/ falló. Purgando sesión cliente:', error);
+      } catch (error: any) {
+        console.warn('[AuthContext] Sesión expirada o error al consultar /api/auth/me/:', error);
         clearAllTokens();
         [SESSION_NAMESPACES.ADMIN, SESSION_NAMESPACES.INSTRUCTOR, SESSION_NAMESPACES.STUDENT].forEach((ns) => {
           sessionStorage.removeItem(ns);
+        });
+        ['userName', 'userRole', 'userId', 'userEmail', 'userProgram', 'roles', 'userAvatar'].forEach((k) => {
+          sessionStorage.removeItem(k);
         });
         if (isMounted) {
           setUser(null);
           setToken(null);
           setIsAuthenticated(false);
+        }
+        const pathname = typeof window !== 'undefined' ? window.location.pathname : '';
+        const isPublicRoute = pathname === '/' || pathname === '/login' || pathname === '/register' || pathname === '/recover' || pathname.startsWith('/reset-password');
+        if (!isPublicRoute && typeof window !== 'undefined') {
+          window.location.href = '/login?reason=session_expired';
         }
       } finally {
         if (isMounted) {
@@ -256,7 +295,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     };
   }, []);
 
-  // Sincronización entre pestañas (storage event listener)
+  // Sincronización entre pestañas
   useEffect(() => {
     const handleStorageEvent = async (e: StorageEvent) => {
       if (e.key === 'auth_sync_event') {
@@ -305,8 +344,9 @@ export function AuthProvider({ children }: AuthProviderProps) {
     return () => window.removeEventListener('storage', handleStorageEvent);
   }, [user]);
 
-  // Login institucional
-  const login = async (credentials: any) => {
+  // Login institucional atómico y consistente
+  const login = async (credentials: any): Promise<ApiUser> => {
+    setIsLoading(true);
     clearAllTokens();
     setUser(null);
     setToken(null);
@@ -317,30 +357,29 @@ export function AuthProvider({ children }: AuthProviderProps) {
         ? await verifyLoginOTP(credentials.otp_email, credentials.otp_code)
         : await apiLogin(credentials);
 
-      clearAllTokens();
-
+      // Persistencia atómica y síncrona inmediata en storage antes de actualizar estado React
       sessionStorage.setItem('accessToken', response.access);
       sessionStorage.setItem('refreshToken', response.refresh);
+      localStorage.setItem('accessToken', response.access);
+      localStorage.setItem('refreshToken', response.refresh);
       touchActivity();
 
       const cleanUser: ApiUser = {
         ...response.user,
         avatar: response.user.avatar || '',
       };
-      setUser(cleanUser);
-      setToken(response.access);
-      setIsAuthenticated(true);
 
       const activeNs = getSessionNamespace(cleanUser.role);
-      sessionStorage.setItem(
-        activeNs,
-        JSON.stringify({
-          token: response.access,
-          user: cleanUser,
-          role: cleanUser.role,
-          timestamp: Date.now(),
-        })
-      );
+      const sessionPayload = JSON.stringify({
+        token: response.access,
+        user: cleanUser,
+        role: cleanUser.role,
+        timestamp: Date.now(),
+      });
+      sessionStorage.setItem(activeNs, sessionPayload);
+      sessionStorage.setItem('user', JSON.stringify(cleanUser));
+      localStorage.setItem('user', JSON.stringify(cleanUser));
+
       [SESSION_NAMESPACES.ADMIN, SESSION_NAMESPACES.INSTRUCTOR, SESSION_NAMESPACES.STUDENT].forEach((ns) => {
         if (ns !== activeNs) sessionStorage.removeItem(ns);
       });
@@ -360,6 +399,12 @@ export function AuthProvider({ children }: AuthProviderProps) {
         sessionStorage.setItem('userEnrolledPrograms', JSON.stringify(cleanUser.enrolledPrograms));
       }
 
+      // Confirmar en memoria
+      setUser(cleanUser);
+      setToken(response.access);
+      setIsAuthenticated(true);
+      setIsLoading(false);
+
       try {
         sessionStorage.setItem(
           'auth_sync_event',
@@ -375,67 +420,81 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
       return cleanUser;
     } catch (err) {
+      setIsLoading(false);
       console.error('[AuthContext] Error durante login:', err);
       throw err;
     }
   };
 
-  // Registro institucional
-  const register = async (data: RegisterData) => {
+  // Registro institucional atómico
+  const register = async (data: RegisterData): Promise<void> => {
+    setIsLoading(true);
     clearAllTokens();
     setUser(null);
     setToken(null);
     setIsAuthenticated(false);
 
-    const response = await apiRegister(data);
-
-    sessionStorage.setItem('accessToken', response.access);
-    sessionStorage.setItem('refreshToken', response.refresh);
-    touchActivity();
-
-    setUser(response.user);
-    setToken(response.access);
-    setIsAuthenticated(true);
-
-    const activeNs = getSessionNamespace(response.user.role);
-    sessionStorage.setItem(
-      activeNs,
-      JSON.stringify({
-        token: response.access,
-        user: response.user,
-        role: response.user.role,
-        timestamp: Date.now(),
-      })
-    );
-    [SESSION_NAMESPACES.ADMIN, SESSION_NAMESPACES.INSTRUCTOR, SESSION_NAMESPACES.STUDENT].forEach((ns) => {
-      if (ns !== activeNs) sessionStorage.removeItem(ns);
-    });
-
-    sessionStorage.setItem('userName', response.user.name);
-    sessionStorage.setItem('userRole', response.user.role);
-    sessionStorage.setItem('userId', response.user.id);
-    sessionStorage.setItem('userPermissions', JSON.stringify(response.user.permissions || {}));
-    sessionStorage.setItem('userProgram', response.user.program || '');
-
     try {
+      const response = await apiRegister(data);
+
+      sessionStorage.setItem('accessToken', response.access);
+      sessionStorage.setItem('refreshToken', response.refresh);
+      localStorage.setItem('accessToken', response.access);
+      localStorage.setItem('refreshToken', response.refresh);
+      touchActivity();
+
+      const activeNs = getSessionNamespace(response.user.role);
       sessionStorage.setItem(
-        'auth_sync_event',
+        activeNs,
         JSON.stringify({
-          type: 'login',
-          userId: response.user.id,
+          token: response.access,
+          user: response.user,
+          role: response.user.role,
           timestamp: Date.now(),
         })
       );
-    } catch {
-      // ignore
+      sessionStorage.setItem('user', JSON.stringify(response.user));
+      localStorage.setItem('user', JSON.stringify(response.user));
+
+      [SESSION_NAMESPACES.ADMIN, SESSION_NAMESPACES.INSTRUCTOR, SESSION_NAMESPACES.STUDENT].forEach((ns) => {
+        if (ns !== activeNs) sessionStorage.removeItem(ns);
+      });
+
+      sessionStorage.setItem('userName', response.user.name);
+      sessionStorage.setItem('userRole', response.user.role);
+      sessionStorage.setItem('userId', response.user.id);
+      sessionStorage.setItem('userPermissions', JSON.stringify(response.user.permissions || {}));
+      sessionStorage.setItem('userProgram', response.user.program || '');
+
+      setUser(response.user);
+      setToken(response.access);
+      setIsAuthenticated(true);
+      setIsLoading(false);
+
+      try {
+        sessionStorage.setItem(
+          'auth_sync_event',
+          JSON.stringify({
+            type: 'login',
+            userId: response.user.id,
+            timestamp: Date.now(),
+          })
+        );
+      } catch {
+        // ignore
+      }
+    } catch (err) {
+      setIsLoading(false);
+      throw err;
     }
   };
 
-  // Logout con protocolo estricto de purga de sesión total
+  // Logout estricto
   const logoutCallback = useCallback(async (reason?: string) => {
     setUser(null);
     setToken(null);
     setIsAuthenticated(false);
+    setIsLoading(false);
 
     try {
       sessionStorage.setItem(
@@ -453,7 +512,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     executeLogout(targetUrl);
   }, []);
 
-  // 1. Destrucción de sesión en beforeunload (cierre de pestaña / ventana / navegador)
+  // 1. Destrucción en beforeunload
   useEffect(() => {
     const handleBeforeUnload = () => {
       try {
@@ -512,6 +571,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
     setUser(mergedUser);
     setIsAuthenticated(true);
+    sessionStorage.setItem('user', JSON.stringify(mergedUser));
+    localStorage.setItem('user', JSON.stringify(mergedUser));
     sessionStorage.setItem('userName', updatedUser.name);
     sessionStorage.setItem('userRole', updatedUser.role);
     sessionStorage.setItem('userId', updatedUser.id);
@@ -534,6 +595,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
         token,
         isAuthenticated,
         isLoading,
+        loading: isLoading,
         login,
         register,
         logout: logoutCallback,
