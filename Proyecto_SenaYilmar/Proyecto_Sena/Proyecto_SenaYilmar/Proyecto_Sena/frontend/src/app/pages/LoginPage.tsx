@@ -28,6 +28,7 @@ import {
   sanitizeEmail,
 } from "../utils/validation";
 import { FieldError } from "../components/FieldError";
+import { BrandLogo } from "../components/BrandLogo";
 import { IDLE_LOGOUT_MESSAGE, TOKEN_EXPIRED_MESSAGE } from "../utils/sessionManager";
 
 type LoginStep = "credentials" | "otp";
@@ -402,38 +403,8 @@ export function LoginPage() {
           </button>
 
           {/* ── LOGOTIPOS WORKLEX Y SENA (TRANSPARENTE ESTILO MATDASH) ── */}
-          <div
-            onClick={() => navigate("/")}
-            className="flex items-center gap-3.5 bg-transparent p-0 mb-6 cursor-pointer"
-            role="button"
-            tabIndex={0}
-            title="WorkLex & SENA - Volver al inicio"
-          >
-            {/* 1. Logo WorkLex Transparente */}
-            <img
-              src="/assets/logo-worklex.png"
-              onError={(e) => {
-                const img = e.currentTarget;
-                if (!img.src.includes('logo-worklex.png')) img.src = '/logo-worklex.png';
-              }}
-              alt="WorkLex"
-              className="h-9 sm:h-10 w-auto object-contain bg-transparent mix-blend-multiply dark:mix-blend-normal"
-              style={{ imageRendering: '-webkit-optimize-contrast' }}
-            />
-
-            {/* Separador fino */}
-            <div className="h-6 w-px bg-slate-300 dark:bg-slate-700" />
-
-            {/* 2. Logo Institucional SENA */}
-            <img
-              src="/assets/logo-sena.svg"
-              onError={(e) => {
-                const img = e.currentTarget;
-                if (!img.src.includes('logo-sena.png')) img.src = '/assets/logo-sena.png';
-              }}
-              alt="SENA"
-              className="h-8 sm:h-9 w-auto object-contain bg-transparent"
-            />
+          <div className="mb-8 bg-transparent p-0 border-0 shadow-none">
+            <BrandLogo size="md" onClick={() => navigate("/")} />
           </div>
 
           <AnimatePresence mode="wait">
@@ -706,39 +677,20 @@ export function LoginPage() {
         </div>
       </div>
 
-      {/* ── Columna Derecha: Fotografía y Marca (50% en pantallas grandes) ── */}
-      <div className="hidden lg:flex lg:w-1/2 relative min-h-screen overflow-hidden bg-slate-900 flex-col justify-end p-8 xl:p-12 items-center text-center">
+      {/* ── Columna Derecha: Hero Institucional (Aprendices SENA) ── */}
+      <div className="hidden lg:block lg:w-1/2 relative bg-slate-900 overflow-hidden min-h-screen">
         <img
           src="/GenteSena.jpg"
           alt="Aprendices SENA"
           className="absolute inset-0 w-full h-full object-cover object-center"
         />
-        {/* Oscurecimiento suave para legibilidad */}
-        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-900/40 to-slate-950/25" />
-        
-        {/* Contenedor Inferior: Logo Transparente sobre Cristal y Cita Institucional */}
-        <div className="absolute bottom-24 sm:bottom-28 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center text-center w-full max-w-md px-4">
-          {/* Logo flotante libre sin círculo ni contenedor */}
-          <div className="flex items-center justify-center p-0 m-0 bg-transparent mb-4">
-            <img
-              src="/assets/logo-worklex.png"
-              onError={(e) => {
-                const img = e.currentTarget;
-                if (!img.src.includes('logo-worklex.png')) img.src = '/logo-worklex.png';
-              }}
-              alt="WorkLex"
-              className="w-48 sm:w-56 h-auto object-contain filter drop-shadow-[0_10px_20px_rgba(0,0,0,0.6)] brightness-110"
-              style={{ imageRendering: '-webkit-optimize-contrast' }}
-            />
-          </div>
+        <div className="absolute inset-0 bg-slate-900/40" />
 
-          {/* Texto pegado y bien legible */}
-          <p className="text-white text-base sm:text-lg font-medium leading-snug drop-shadow-md">
+        <div className="absolute bottom-12 left-12 right-12 z-10 text-white">
+          <blockquote className="text-xl font-medium leading-relaxed">
             "Formación profesional integral para el desarrollo tecnológico y lingüístico de Colombia."
-          </p>
-          <span className="text-emerald-300 text-sm font-semibold tracking-wide mt-1 drop-shadow">
-            Servicio Nacional de Aprendizaje — SENA
-          </span>
+          </blockquote>
+          <p className="mt-3 text-sm text-slate-300 font-light">Servicio Nacional de Aprendizaje — SENA</p>
         </div>
       </div>
 
