@@ -41,6 +41,7 @@ EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', 'yilmarmogollon@gmail.com')
 EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
 DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', f'WorkLex SENA <{EMAIL_HOST_USER}>')
 EMAIL_TIMEOUT = 10
+DEFAULT_REPLY_TO_EMAIL = os.environ.get('DEFAULT_REPLY_TO_EMAIL', 'sworklex@gmail.com')
 
 # Proveedores de correo por API HTTPS alternativos
 RESEND_API_KEY = os.environ.get('RESEND_API_KEY', '')

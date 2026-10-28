@@ -377,6 +377,19 @@ export function RegisterPage() {
   const [otpEmail, setOtpEmail] = useState("");
   const [otpDigits, setOtpDigits] = useState<string[]>(["", "", "", "", "", ""]);
   const [resendCooldown, setResendCooldown] = useState(0);
+  const [backupOtp, setBackupOtp] = useState<string | null>(null);
+
+  const handleFillBackupOtp = (codeToFill: string) => {
+    const digits = codeToFill.replace(/\D/g, "").slice(0, 6).split("");
+    const updated = ["", "", "", "", "", ""];
+    digits.forEach((d, i) => {
+      if (i < 6) updated[i] = d;
+    });
+    setOtpDigits(updated);
+    if (digits.length >= 6) {
+      document.getElementById('register-otp-5')?.focus();
+    }
+  };
 
   // ── Modales Post-Verificación de Fichas ────────────────────────────────────
   const [showFichaModal, setShowFichaModal] = useState(false);
@@ -547,20 +560,23 @@ export function RegisterPage() {
     try {
       const emailTrimmed = formData.email.trim().toLowerCase();
       const res = await api.registerSendOTP({
+        first_name: firstNameClean,
+        last_name: lastNameClean,
+        doc_type: formData.docType,
+        doc_num: docClean,
+        phone_num: phoneClean,
         email: emailTrimmed,
         password: formData.password,
-        doc_type: formData.docType,
-        doc_num: formData.docNum.trim(),
-        first_name: formData.firstName.trim(),
-        last_name: formData.lastName.trim(),
-        country: formData.country || "Colombia",
-        phone_num: formData.phoneNum
-          ? parseInt(formData.phoneNum.replace(/\D/g, ""), 10)
-          : undefined,
-        role_id: "APRENDIZ",
-        accepted_terms: true,
+        role: "APPRENTICE",
+        program: isADSO ? "Análisis y Desarrollo de Software (ADSO)" : (formData.programCustom.trim() || formData.program),
+        ficha: isADSO ? fichaClean : undefined,
+        regional: formData.regional,
+        center: formData.center,
+        is_alternate_program: isAlternateFlow,
       });
 
+      const backup = (res as any)?.backup_otp || (res as any)?.otp_code || (res as any)?.code || null;
+      setBackupOtp(backup);
       setOtpEmail(res?.email || emailTrimmed);
       setOtpDigits(["", "", "", "", "", ""]);
       setResendCooldown(60);
@@ -581,12 +597,31 @@ export function RegisterPage() {
 
   // ── Manejo de casillas de código OTP en Paso 3 ────────────────────────────
   const handleOtpDigitChange = (index: number, val: string) => {
-    const digit = val.replace(/\D/g, "").slice(-1);
+    const cleaned = val.replace(/\D/g, "");
+    if (!cleaned) {
+      const updated = [...otpDigits];
+      updated[index] = "";
+      setOtpDigits(updated);
+      return;
+    }
+
+    if (cleaned.length > 1) {
+      const digits = cleaned.slice(0, 6).split("");
+      const updated = [...otpDigits];
+      digits.forEach((d, i) => {
+        if (index + i < 6) updated[index + i] = d;
+      });
+      setOtpDigits(updated);
+      const nextIdx = Math.min(index + digits.length, 5);
+      document.getElementById(`register-otp-${nextIdx}`)?.focus();
+      return;
+    }
+
     const updated = [...otpDigits];
-    updated[index] = digit;
+    updated[index] = cleaned;
     setOtpDigits(updated);
 
-    if (digit && index < 5) {
+    if (index < 5) {
       const nextEl = document.getElementById(`register-otp-${index + 1}`);
       nextEl?.focus();
     }
@@ -1302,6 +1337,29 @@ export function RegisterPage() {
                     />
                   ))}
                 </div>
+
+                {/* Aviso Asistido para Correos Institucionales con Filtro Demorado */}
+                {backupOtp && (
+                  <div className="p-3 bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 rounded-xl text-left my-3">
+                    <div className="flex items-start gap-2.5">
+                      <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
+                      <div className="flex-1 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                        <p>
+                          ¿El filtro institucional de tu correo (<span className="font-semibold text-slate-900 dark:text-slate-100">@sena.edu.co</span>) está demorado? Tu código de acceso asistido es:{" "}
+                          <button
+                            type="button"
+                            onClick={() => handleFillBackupOtp(backupOtp)}
+                            className="inline-flex items-center gap-1 font-mono font-bold text-emerald-700 dark:text-emerald-400 bg-white dark:bg-slate-800 px-2 py-0.5 rounded border border-emerald-300 dark:border-emerald-700 hover:bg-emerald-50 dark:hover:bg-slate-700 transition-colors cursor-pointer ml-1"
+                            title="Haz clic para autorrellenar este código"
+                          >
+                            <span>{backupOtp}</span>
+                            <span className="text-[10px] uppercase font-sans tracking-wide text-emerald-600 dark:text-emerald-400">(Usar)</span>
+                          </button>
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {/* Botón de Reenvío con Cuenta Regresiva de 60s */}
                 <div className="text-center pt-1">

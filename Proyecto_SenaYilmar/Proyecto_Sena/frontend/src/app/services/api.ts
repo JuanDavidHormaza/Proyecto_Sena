@@ -916,13 +916,15 @@ export async function getRanking(): Promise<any[]> {
   return handleResponse<any[]>(response);
 }
 export interface RequestLoginResponse {
+  status?: string;
   mfa_required: boolean;
   email: string;
   email_sent?: boolean;
   message?: string;
+  backup_otp?: string;
   otp_code?: string;
   code?: string;
-  status?: string;
+  expires_in_seconds?: number;
 }
 
 export async function requestLogin(
@@ -955,32 +957,57 @@ export async function verifyLoginOTP(
 /**
  * Reenvía el OTP del login.
  */
+export interface ResendOTPResponse {
+  status?: string;
+  message: string;
+  email?: string;
+  email_sent?: boolean;
+  requires_otp?: boolean;
+  backup_otp?: string;
+  otp_code?: string;
+  code?: string;
+  expires_in_seconds?: number;
+}
+
 export async function resendLoginOTP(
   email: string
-): Promise<{ message: string }> {
+): Promise<ResendOTPResponse> {
   const response = await safeFetch(`${API_BASE}/auth/resend-otp/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email }),
   });
-  return handleResponse<{ message: string }>(response);
+  return handleResponse<ResendOTPResponse>(response);
 }
- 
+
 // ── MFA Registro ───────────────────────────────────────────────────────────
- 
+
+export interface RegisterSendOTPResponse {
+  status?: string;
+  message: string;
+  email: string;
+  requires_otp?: boolean;
+  mfa_required?: boolean;
+  email_sent?: boolean;
+  backup_otp?: string;
+  otp_code?: string;
+  code?: string;
+  expires_in_seconds?: number;
+}
+
 /**
  * Paso 1 del registro: valida datos, verifica dominio de correo y envía OTP.
  * NO crea la cuenta todavía.
  */
 export async function registerSendOTP(
   data: RegisterData
-): Promise<{ message: string; email: string }> {
+): Promise<RegisterSendOTPResponse> {
   const response = await safeFetch(`${API_BASE}/auth/register-send-otp/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   });
-  return handleResponse<{ message: string; email: string }>(response);
+  return handleResponse<RegisterSendOTPResponse>(response);
 }
  
 /**

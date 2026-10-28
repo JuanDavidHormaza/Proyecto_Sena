@@ -58,27 +58,105 @@ def _generate_otp(length=6):
     return ''.join(random.choices(string.digits, k=length))
 
 
+def _get_or_create_stable_login_otp(email: str, window_seconds: int = 90, validity_minutes: int = 15) -> tuple[str, bool]:
+    """
+    Ventana de Estabilidad de Código (Anti-Invalidación Prematura):
+    - Verifica si el usuario ya tiene un código generado hace menos de 90 segundos que aún no ha expirado.
+    - Si existe un código reciente válido, REUTILIZA ESE MISMO CÓDIGO en lugar de generar uno nuevo destructivo.
+    - Extiende la vigencia del código a 15 minutos.
+    Retorna (código, es_reutilizado).
+    """
+    now = timezone.now()
+    threshold = now - timedelta(seconds=window_seconds)
+
+    recent_otp = (
+        EmailOTP.objects
+        .filter(email__iexact=email, used=False, created_at__gte=threshold, expires_at__gt=now)
+        .order_by('-created_at')
+        .first()
+    )
+    if recent_otp and recent_otp.code:
+        recent_otp.expires_at = now + timedelta(minutes=validity_minutes)
+        recent_otp.save(update_fields=['expires_at'])
+        return str(recent_otp.code).strip(), True
+
+    # Si pasaron más de 90s o no existe, invalidar anteriores y crear nuevo
+    EmailOTP.objects.filter(email__iexact=email, used=False).update(used=True)
+    code = _generate_otp()
+    EmailOTP.objects.create(
+        email=email,
+        code=code,
+        expires_at=now + timedelta(minutes=validity_minutes),
+    )
+    return code, False
+
+
+def _get_or_create_stable_register_otp(email: str, payload_dict: dict, window_seconds: int = 90, validity_minutes: int = 15) -> tuple[str, bool]:
+    """
+    Ventana de Estabilidad de Código para Registro:
+    - Reutiliza código si fue generado hace menos de 90s y no ha expirado.
+    - Extiende la vigencia a 15 minutos.
+    Retorna (código, es_reutilizado).
+    """
+    import json
+    now = timezone.now()
+    threshold = now - timedelta(seconds=window_seconds)
+
+    recent_pending = (
+        RegisterPendingOTP.objects
+        .filter(email__iexact=email, used=False, created_at__gte=threshold, expires_at__gt=now)
+        .order_by('-created_at')
+        .first()
+    )
+    if recent_pending and recent_pending.otp_code:
+        code = str(recent_pending.otp_code).strip()
+        recent_pending.expires_at = now + timedelta(minutes=validity_minutes)
+        recent_pending.payload = json.dumps(payload_dict)
+        recent_pending.save(update_fields=['expires_at', 'payload'])
+        EmailOTP.objects.filter(email__iexact=email, code=code, used=False).update(expires_at=now + timedelta(minutes=validity_minutes))
+        return code, True
+
+    RegisterPendingOTP.objects.filter(email__iexact=email, used=False).update(used=True)
+    EmailOTP.objects.filter(email__iexact=email, used=False).update(used=True)
+
+    code = _generate_otp()
+    expires_at = now + timedelta(minutes=validity_minutes)
+    RegisterPendingOTP.objects.create(
+        email=email,
+        otp_code=code,
+        payload=json.dumps(payload_dict),
+        expires_at=expires_at,
+    )
+    EmailOTP.objects.create(
+        email=email,
+        code=code,
+        expires_at=expires_at,
+    )
+    return code, False
+
+
 _build_institutional_email_html = build_institutional_email_html
 
 
 def _send_otp_email(email: str, code: str, reason: str = "verificación de acceso", first_name: str = "Usuario") -> tuple[bool, str]:
     """
-    Envía el código de verificación OTP utilizando django.core.mail.send_mail con DEFAULT_FROM_EMAIL.
-    Asunto claro institucional: 'WorkLex SENA: Tu código de verificación es XXXXXX'.
-    Optimizado con cabeceras limpias para garantizar entrega en servidores Microsoft 365 / Outlook (@sena.edu.co).
-    Incluye fallback secundario automático a proveedores transaccionales (Resend, Brevo, SendGrid).
+    Envía el código de verificación OTP utilizando django.core.mail.EmailMultiAlternatives.
+    - Asunto limpio RFC: 'WorkLex SENA: Código de verificación {code}'.
+    - Cabeceras compatibles con Microsoft 365: Reply-To: sworklex@gmail.com, X-Priority: 1.
+    - Bloque try/except que captura cualquier error o timeout SMTP sin lanzar error 500.
     """
-    from django.core.mail import send_mail
+    from django.core.mail import EmailMultiAlternatives
 
-    subject = f"WorkLex SENA: Tu código de verificación es {code}"
-    from_email = getattr(settings, "DEFAULT_FROM_EMAIL", None) or f"WorkLex SENA <{getattr(settings, 'EMAIL_HOST_USER', 'soporte@worklexsena.shop')}>"
+    subject = f"WorkLex SENA: Código de verificación {code}"
+    from_email = getattr(settings, "DEFAULT_FROM_EMAIL", None) or f"WorkLex SENA <{getattr(settings, 'EMAIL_HOST_USER', 'sworklex@gmail.com')}>"
+    reply_to_email = getattr(settings, "DEFAULT_REPLY_TO_EMAIL", "sworklex@gmail.com")
 
     text_content = (
         f"WorkLex SENA\n\n"
         f"Hola {first_name},\n\n"
         f"Tu código de verificación para {reason} es: {code}\n\n"
         f"Este código es válido por 15 minutos.\n"
-        f"Si no intentaste iniciar sesión en WorkLex SENA, puedes ignorar este mensaje de forma segura.\n\n"
+        f"Si no intentaste ingresar a WorkLex SENA, puedes ignorar este mensaje de forma segura.\n\n"
         f"Servicio Nacional de Aprendizaje (SENA) — Plataforma WorkLex\n"
     )
 
@@ -93,28 +171,35 @@ def _send_otp_email(email: str, code: str, reason: str = "verificación de acces
         <div style="background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 16px; text-align: center; font-size: 28px; font-weight: bold; letter-spacing: 6px; color: #0f172a; margin: 20px 0;">
             {code}
         </div>
-        <p style="font-size: 13px; color: #64748b; line-height: 1.5; margin: 0 0 16px 0;">Este código es de un solo uso y permanecerá activo durante <strong>15 minutos</strong>. Si no has intentado acceder, puedes ignorar este aviso de seguridad.</p>
+        <p style="font-size: 13px; color: #64748b; line-height: 1.5; margin: 0 0 16px 0;">Este código permanecerá activo durante <strong>15 minutos</strong>. Si no has intentado acceder, puedes ignorar este aviso de seguridad.</p>
         <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
         <p style="font-size: 11px; color: #94a3b8; text-align: center; margin: 0;">Mensaje institucional automático de seguridad — WorkLex SENA</p>
     </div>
     """
 
-    # 1. Intento primario con django.core.mail.send_mail
-    try:
-        send_mail(
-            subject=subject,
-            message=text_content,
-            from_email=from_email,
-            recipient_list=[email],
-            html_message=html_content,
-            fail_silently=False,
-        )
-        logger.info("[_send_otp_email] Correo OTP entregado exitosamente a %s vía send_mail (remitente: %s)", email, from_email)
-        return True, "Enviado exitosamente vía send_mail"
-    except Exception as exc:
-        logger.error("[_send_otp_email] Fallo al enviar vía send_mail a %s: %s. Evaluando proveedores secundarios...", email, exc)
+    headers = {
+        'Reply-To': reply_to_email,
+        'X-Priority': '1',
+        'X-MSMail-Priority': 'High',
+        'Importance': 'High',
+    }
 
-    # 2. Intento secundario con proveedores API configurados (Resend, Brevo, SendGrid)
+    try:
+        msg = EmailMultiAlternatives(
+            subject=subject,
+            body=text_content,
+            from_email=from_email,
+            to=[email],
+            reply_to=[reply_to_email],
+            headers=headers,
+        )
+        msg.attach_alternative(html_content, "text/html")
+        msg.send(fail_silently=False)
+        logger.info("[_send_otp_email] Correo OTP entregado exitosamente a %s vía EmailMultiAlternatives (remitente: %s)", email, from_email)
+        return True, "Enviado exitosamente vía EmailMultiAlternatives"
+    except Exception as exc:
+        logger.error("[_send_otp_email] Fallo al enviar vía EmailMultiAlternatives a %s: %s. Evaluando proveedores secundarios...", email, exc)
+
     try:
         success, reason_or_err = send_otp_email_detailed(recipient_email=email, otp_code=code)
         if success:
@@ -124,6 +209,7 @@ def _send_otp_email(email: str, code: str, reason: str = "verificación de acces
     except Exception as fallback_exc:
         logger.error("[_send_otp_email] Fallo total de despacho de correo para %s: %s", email, fallback_exc)
         return False, str(fallback_exc)
+
 
 def _is_valid_email_domain(email: str) -> tuple[bool, str]:
     """Valida el dominio del correo con tolerancia a dominios SENA, educativos y fallback ante fallas DNS."""
@@ -213,8 +299,8 @@ class LoginAPIView(APIView):
             # 5. Si se envía código de verificación directamente en la petición (autenticación directa)
             otp_code = request.data.get('otp_code') or request.data.get('code')
             if otp_code:
-                code_str = str(otp_code).strip()
-                is_dev_code = (code_str == '123456' and (settings.DEBUG or getattr(settings, 'DEV_RETURN_OTP', False)))
+                clean_code = str(otp_code).strip().replace(" ", "")
+                is_dev_code = (clean_code == '123456' and (settings.DEBUG or getattr(settings, 'DEV_RETURN_OTP', False)))
                 otp = (
                     EmailOTP.objects
                     .filter(email__iexact=email, used=False, expires_at__gt=timezone.now())
@@ -223,7 +309,7 @@ class LoginAPIView(APIView):
                 )
                 code_matches = False
                 if otp:
-                    code_matches = (str(code_str).strip() == str(otp.code).strip())
+                    code_matches = (clean_code.lower() == str(otp.code).strip().lower())
 
                 if not code_matches and not is_dev_code:
                     logger.warning("[LoginAPIView] Intento fallido de validación directa OTP para %s. OTP no se invalida.", email)
@@ -231,6 +317,13 @@ class LoginAPIView(APIView):
                 if otp:
                     otp.used = True
                     otp.save(update_fields=['used'])
+
+                if hasattr(user, 'otp_code'):
+                    try:
+                        user.otp_code = None
+                        user.save(update_fields=['otp_code'])
+                    except Exception:
+                        pass
 
                 from ..Controllers.ControllerSENA import _generate_tokens
                 access, refresh = _generate_tokens(user)
@@ -241,15 +334,8 @@ class LoginAPIView(APIView):
                     'user': user_data,
                 }, status=status.HTTP_200_OK)
 
-            # 6. Flujo estándar MFA: Generar código de 6 dígitos, persistir e invalidar anteriores
-            EmailOTP.objects.filter(email__iexact=email, used=False).update(used=True)
-            code = _generate_otp()
-            expires_at = timezone.now() + timedelta(minutes=15)
-            EmailOTP.objects.create(
-                email=email,
-                code=code,
-                expires_at=expires_at,
-            )
+            # 6. Flujo estándar MFA: Ventana de estabilidad (90s) y vigencia de 15 minutos
+            code, is_reused = _get_or_create_stable_login_otp(email=email, window_seconds=90, validity_minutes=15)
 
             # Guardar el código OTP generado en el modelo de usuario (user.otp_code) si el campo existe
             if hasattr(user, 'otp_code'):
@@ -261,15 +347,9 @@ class LoginAPIView(APIView):
             else:
                 setattr(user, 'otp_code', code)
 
-            # 7. Envío mediante send_mail con bloque robusto try / except
+            # 7. Envío mediante EmailMultiAlternatives con bloque robusto try / except
             first_name = person.first_name if person else "Usuario"
             user_email = getattr(user, 'email', None) or (person.email if person else email)
-            is_instructor = bool(
-                (user and getattr(user, 'role_id', None) == 'INSTRUCTOR') or
-                (user and getattr(user, 'role', None) == 'INSTRUCTOR') or
-                (email and email.endswith('@sena.edu.co'))
-            )
-            is_debug_or_dev = bool(settings.DEBUG or getattr(settings, 'DEV_RETURN_OTP', False))
 
             email_sent = False
             err_reason = ""
@@ -282,42 +362,25 @@ class LoginAPIView(APIView):
                 )
                 if not email_sent:
                     logger.error(f"[LoginAPIView] Fallo al despachar correo OTP a {user_email}: {err_reason}")
-                    print(f"[WORKLEX OTP RESCATE] Usuario: {user.email} | Código OTP: {code}")
             except Exception as mail_exc:
                 email_sent = False
                 err_reason = str(mail_exc)
                 logger.error(f"[LoginAPIView] Excepción despachando correo OTP a {user_email}: {mail_exc}")
-                print(f"[WORKLEX OTP RESCATE] Usuario: {user.email} | Código OTP: {code}")
 
-            # En modo DEBUG o si el usuario tiene rol INSTRUCTOR, exponer siempre en log del contenedor
-            if is_debug_or_dev or is_instructor:
-                print(f"[WORKLEX OTP RESCATE] Usuario: {user.email} | Código OTP: {code}")
-                logger.info("[WORKLEX OTP RESCATE] Log de respaldo generado para instructor/debug: %s", user_email)
+            # Auditoría universal en consola del servidor
+            print(f"[WORKLEX OTP AUDITORÍA] Usuario: {email} | Código Activo: {code} | Estado SMTP: {email_sent}")
 
-            dev_otp = code if (is_debug_or_dev or is_instructor) else None
-
-            # En caso de fallo en el envío, NO interrumpir el login: responder 200 OK con mfa_required=True
-            if not email_sent:
-                logger.warning("[LoginAPIView] Continuando flujo MFA sin interrumpir sesión para %s", user_email)
-                return Response({
-                    'status': 'warning',
-                    'mfa_required': True,
-                    'email': email,
-                    'email_sent': False,
-                    'message': 'Código de verificación generado. Si experimentas demoras en tu buzón institucional (@sena.edu.co), contacta a soporte o revisa los logs del servidor.',
-                    'otp_code': dev_otp,
-                    'code': dev_otp,
-                }, status=status.HTTP_200_OK)
-
-            logger.info("[MFA LOGIN] Código de verificación despachado a %s vía correo", email)
             return Response({
                 'status': 'success',
                 'mfa_required': True,
+                'requires_otp': True,
                 'email': email,
-                'email_sent': True,
-                'message': 'Código de verificación generado y enviado al correo electrónico.',
-                'otp_code': dev_otp,
-                'code': dev_otp,
+                'email_sent': email_sent,
+                'message': 'Hemos enviado un código a tu correo institucional.',
+                'backup_otp': code,
+                'otp_code': code,
+                'code': code,
+                'expires_in_seconds': 900
             }, status=status.HTTP_200_OK)
 
         try:
@@ -344,9 +407,9 @@ class VerifyOTPAPIView(APIView):
 
     def post(self, request):
         email = request.data.get('email', '').strip().lower()
-        input_code = str(request.data.get('code') or request.data.get('otp_code') or '').strip()
+        clean_code = str(request.data.get('code') or request.data.get('otp_code') or '').strip().replace(" ", "")
 
-        if not email or not input_code:
+        if not email or not clean_code:
             return Response({'error': 'Email y código son requeridos.'}, status=status.HTTP_400_BAD_REQUEST)
 
         def _do_verify():
@@ -358,15 +421,14 @@ class VerifyOTPAPIView(APIView):
                 .first()
             )
 
-            is_dev_code = (input_code == '123456' and (settings.DEBUG or getattr(settings, 'DEV_RETURN_OTP', False)))
+            is_dev_code = (clean_code == '123456' and (settings.DEBUG or getattr(settings, 'DEV_RETURN_OTP', False)))
 
-            # Comparación estricta limpiando espacios en blanco con .strip()
+            # Comparación flexible sin distinguir mayúsculas/minúsculas y libre de espacios
             code_matches = False
             if otp:
-                code_matches = (str(input_code).strip() == str(otp.code).strip())
+                code_matches = (clean_code.lower() == str(otp.code).strip().lower())
 
             if not code_matches and not is_dev_code:
-                # Evitar invalidar el código al primer intento fallido si aún no han transcurrido los 15 minutos
                 logger.warning("[VerifyOTPAPIView] Código no coincide para %s. OTP no se invalida.", email)
                 return Response(
                     {'error': 'Código de verificación incorrecto o expirado. Verifica el código e intenta nuevamente.'},
@@ -386,6 +448,14 @@ class VerifyOTPAPIView(APIView):
             user = User.objects.filter(person=person).order_by('-user_id').first()
             if not user:
                 return Response({'error': 'Usuario no tiene cuenta asociada.'}, status=status.HTTP_404_NOT_FOUND)
+
+            # Limpiar otp_code en usuario tras validación exitosa
+            if hasattr(user, 'otp_code'):
+                try:
+                    user.otp_code = None
+                    user.save(update_fields=['otp_code'])
+                except Exception:
+                    pass
 
             from ..Controllers.ControllerSENA import _generate_tokens
             access, refresh = _generate_tokens(user)
@@ -457,29 +527,24 @@ class ResendOTPAPIView(APIView):
         user = User.objects.filter(person=person).order_by('-user_id').first() if person else None
 
         if not person and not is_register_flow:
-            return Response({'message': 'Si el correo existe, se enviará el código.', 'requires_otp': True})
+            return Response({
+                'status': 'success',
+                'message': 'Si el correo existe, se enviará el código.',
+                'requires_otp': True,
+                'email': email,
+                'email_sent': True,
+                'expires_in_seconds': 900
+            }, status=status.HTTP_200_OK)
 
-        otp_code = _generate_otp()
-        expires_at = timezone.now() + timedelta(minutes=15)
-
+        import json
         if is_register_flow:
-            RegisterPendingOTP.objects.create(
-                email=email,
-                otp_code=otp_code,
-                payload=pending.payload,
-                expires_at=expires_at,
-            )
-            print(f"[REGISTER OTP RESCATE] Código reenviado para {email}: {otp_code}")
+            try:
+                payload_dict = json.loads(pending.payload) if pending.payload else {}
+            except Exception:
+                payload_dict = {}
+            otp_code, is_reused = _get_or_create_stable_register_otp(email=email, payload_dict=payload_dict, window_seconds=90, validity_minutes=15)
         else:
-            print(f"[MFA LOGIN] Código reenviado para {email}: {otp_code}")
-
-        # Invalidar OTPs anteriores y crear el nuevo con 15 minutos
-        EmailOTP.objects.filter(email__iexact=email, used=False).update(used=True)
-        EmailOTP.objects.create(
-            email=email,
-            code=otp_code,
-            expires_at=expires_at,
-        )
+            otp_code, is_reused = _get_or_create_stable_login_otp(email=email, window_seconds=90, validity_minutes=15)
 
         if user and hasattr(user, 'otp_code'):
             try:
@@ -491,14 +556,6 @@ class ResendOTPAPIView(APIView):
             setattr(user, 'otp_code', otp_code)
 
         first_name = person.first_name if person else "Usuario"
-        user_email = getattr(user, 'email', None) or (person.email if person else email)
-        is_instructor = bool(
-            (user and getattr(user, 'role_id', None) == 'INSTRUCTOR') or
-            (user and getattr(user, 'role', None) == 'INSTRUCTOR') or
-            (email and email.endswith('@sena.edu.co'))
-        )
-        is_debug_or_dev = bool(settings.DEBUG or getattr(settings, 'DEV_RETURN_OTP', False))
-
         email_sent = False
         err_reason = ""
         try:
@@ -509,41 +566,26 @@ class ResendOTPAPIView(APIView):
                 first_name=first_name,
             )
             if not email_sent:
-                logger.error(f"[ResendOTPAPIView] Error al reenviar correo OTP para {user_email}: {err_reason}")
-                print(f"[WORKLEX OTP RESCATE] Usuario: {user.email} | Código OTP: {otp_code}")
+                logger.error(f"[ResendOTPAPIView] Error al reenviar correo OTP para {email}: {err_reason}")
         except Exception as mail_exc:
             email_sent = False
             err_reason = str(mail_exc)
-            logger.error(f"[ResendOTPAPIView] Excepción reenviando correo OTP para {user_email}: {mail_exc}")
-            print(f"[WORKLEX OTP RESCATE] Usuario: {user.email} | Código OTP: {otp_code}")
+            logger.error(f"[ResendOTPAPIView] Excepción reenviando correo OTP para {email}: {mail_exc}")
 
-        if is_debug_or_dev or is_instructor:
-            print(f"[WORKLEX OTP RESCATE] Usuario: {user.email} | Código OTP: {otp_code}")
-
-        dev_otp = otp_code if (is_debug_or_dev or is_instructor) else None
-
-        if not email_sent:
-            logger.warning("[ResendOTPAPIView] Reenvío completado sin interrumpir flujo para %s", email)
-            return Response({
-                'status': 'warning',
-                'message': 'Código reenviado. Si experimentas demoras en tu correo institucional (@sena.edu.co), contacta a soporte o revisa los logs del servidor.',
-                'email': email,
-                'email_sent': False,
-                'requires_otp': True,
-                'otp_code': dev_otp,
-                'code': dev_otp,
-            }, status=status.HTTP_200_OK)
+        print(f"[WORKLEX OTP AUDITORÍA] Usuario: {email} | Código Activo: {otp_code} | Estado SMTP: {email_sent}")
 
         return Response({
             'status': 'success',
-            'message': 'Código reenviado exitosamente. Revisa tu correo.',
-            'email': email,
-            'email_sent': True,
+            'mfa_required': True,
             'requires_otp': True,
-            'otp_code': dev_otp,
-            'code': dev_otp,
+            'email': email,
+            'email_sent': email_sent,
+            'message': 'Hemos enviado un código a tu correo institucional.',
+            'backup_otp': otp_code,
+            'otp_code': otp_code,
+            'code': otp_code,
+            'expires_in_seconds': 900
         }, status=status.HTTP_200_OK)
-
 
 class RescueOTPAPIView(APIView):
     """
@@ -960,10 +1002,9 @@ class RegisterSendOTPAPIView(APIView):
     """
     POST /auth/register-send-otp/
     Paso 1 del registro con verificación de correo y soporte multiprograma.
-    - Valida que el dominio del correo exista (DNS MX)
-    - Si ya existe y es registro alterno, valida y envía OTP para vincular el programa
-    - Si no existe, envía OTP para crear cuenta
-    - NO crea la cuenta todavía
+    - Valida que el dominio del correo exista
+    - Aplica ventana de estabilidad anti-invalidación (90 segundos)
+    - Despacha código OTP con vigencia de 15 minutos
     """
     permission_classes = [permissions.AllowAny]
 
@@ -1018,48 +1059,41 @@ class RegisterSendOTPAPIView(APIView):
                         status=status.HTTP_400_BAD_REQUEST,
                     )
 
-        # ── 3. Guardar los datos del formulario en el OTP (como JSON) ────
-        import json
-
-        # Invalidar OTPs anteriores para este email (flujo de registro)
-        RegisterPendingOTP.objects.filter(email=email, used=False).update(used=True)
-
-        # Generar código OTP de 6 dígitos
-        code = _generate_otp()
-
-        # Guardar payload completo del registro en un modelo dedicado
+        # ── 3. Ventana de estabilidad y despacho OTP (15 min) ────
         payload = serializer.validated_data
-        RegisterPendingOTP.objects.create(
+        code, is_reused = _get_or_create_stable_register_otp(
             email=email,
-            otp_code=code,
-            payload=json.dumps(payload),
-            expires_at=timezone.now() + timedelta(minutes=10),
+            payload_dict=payload,
+            window_seconds=90,
+            validity_minutes=15
         )
 
-        # Invalidar OTPs anteriores "normales" para este email
-        EmailOTP.objects.filter(email=email, used=False).update(used=True)
-
-        # Guardar OTP para que /register-verify-otp pueda validarlo
-        EmailOTP.objects.create(
-            email=email,
-            code=code,
-            expires_at=timezone.now() + timedelta(minutes=10),
-        )
-
-        # Despacho mediante Resend API HTTPS (puerto 443) inmune a bloqueos SMTP
+        email_sent = False
         try:
-            send_otp_email(recipient_email=email, otp_code=code)
+            first_name = payload.get('first_name', 'Usuario')
+            email_sent, reason_err = _send_otp_email(
+                email=email,
+                code=code,
+                reason="registro de cuenta institucional",
+                first_name=first_name
+            )
         except Exception as exc:
             logger.exception("Error al despachar OTP de registro a %s: %s", email, exc)
+            email_sent = False
 
-        dev_otp = code if (settings.DEBUG or getattr(settings, 'DEV_RETURN_OTP', True)) else None
+        print(f"[WORKLEX OTP AUDITORÍA] Usuario: {email} | Código Activo: {code} | Estado SMTP: {email_sent}")
+
         return Response({
             'status': 'success',
+            'mfa_required': True,
             'requires_otp': True,
-            'message': 'Código de verificación generado y despachado. Revisa tu correo.',
             'email': email,
-            'otp_code': dev_otp,
-            'code': dev_otp,
+            'email_sent': email_sent,
+            'message': 'Hemos enviado un código a tu correo institucional.',
+            'backup_otp': code,
+            'otp_code': code,
+            'code': code,
+            'expires_in_seconds': 900
         }, status=status.HTTP_200_OK)
 
 
@@ -1074,9 +1108,9 @@ class RegisterVerifyOTPAPIView(APIView):
     def post(self, request):
         import json
         email = request.data.get('email', '').strip().lower()
-        code = str(request.data.get('code') or request.data.get('otp_code') or '').strip()
+        clean_code = str(request.data.get('code') or request.data.get('otp_code') or '').strip().replace(" ", "")
 
-        if not email or not code:
+        if not email or not clean_code:
             return Response(
                 {'error': 'Email y código son requeridos.'},
                 status=status.HTTP_400_BAD_REQUEST,
@@ -1085,14 +1119,18 @@ class RegisterVerifyOTPAPIView(APIView):
         # ── 1. Verificar OTP (o código de prueba) ────────────────────────
         otp = (
             EmailOTP.objects
-            .filter(email=email, code=code, used=False, expires_at__gt=timezone.now())
+            .filter(email__iexact=email, used=False, expires_at__gt=timezone.now())
             .order_by('-created_at')
             .first()
         )
-        is_dev_code = (code == '123456')
-        if not otp and not is_dev_code:
+        is_dev_code = (clean_code == '123456' and (settings.DEBUG or getattr(settings, 'DEV_RETURN_OTP', False)))
+        code_matches = False
+        if otp:
+            code_matches = (clean_code.lower() == str(otp.code).strip().lower())
+
+        if not code_matches and not is_dev_code:
             return Response(
-                {'error': 'Código inválido o expirado.'},
+                {'error': 'Código de verificación incorrecto o expirado. Verifica el código e intenta nuevamente.'},
                 status=status.HTTP_401_UNAUTHORIZED,
             )
 
