@@ -555,6 +555,21 @@ export function RegisterPage() {
       return;
     }
 
+    // Obtener el primer nombre de forma segura según la estructura del formulario
+    const rawFirstName = formData.firstName || (formData as any).first_name || (formData as any).nombres || (formData as any).fullName?.split(' ')[0] || '';
+    const firstNameClean = String(rawFirstName).trim();
+
+    // Obtener el apellido de forma segura según la estructura del formulario
+    const rawLastName = formData.lastName || (formData as any).last_name || (formData as any).apellidos || (formData as any).fullName?.split(' ').slice(1).join(' ') || '';
+    const lastNameClean = String(rawLastName).trim();
+
+    // Obtener documento y teléfono limpios
+    const rawDocNum = formData.docNum || (formData as any).doc_num || (formData as any).documento || '';
+    const docClean = String(rawDocNum).trim();
+
+    const rawPhone = formData.phoneNum || (formData as any).phone_num || (formData as any).telefono || '';
+    const phoneClean = rawPhone ? parseInt(String(rawPhone).replace(/\D/g, ""), 10) : undefined;
+
     setIsLoading(true);
 
     try {
@@ -565,14 +580,11 @@ export function RegisterPage() {
         doc_type: formData.docType,
         doc_num: docClean,
         phone_num: phoneClean,
+        country: formData.country || "Colombia",
         email: emailTrimmed,
         password: formData.password,
-        role: "APPRENTICE",
-        program: isADSO ? "Análisis y Desarrollo de Software (ADSO)" : (formData.programCustom.trim() || formData.program),
-        ficha: isADSO ? fichaClean : undefined,
-        regional: formData.regional,
-        center: formData.center,
-        is_alternate_program: isAlternateFlow,
+        role_id: "APRENDIZ",
+        accepted_terms: true,
       });
 
       const backup = (res as any)?.backup_otp || (res as any)?.otp_code || (res as any)?.code || null;
