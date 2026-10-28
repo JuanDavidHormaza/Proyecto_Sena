@@ -921,9 +921,6 @@ export interface RequestLoginResponse {
   email: string;
   email_sent?: boolean;
   message?: string;
-  backup_otp?: string;
-  otp_code?: string;
-  code?: string;
   expires_in_seconds?: number;
 }
 
@@ -963,9 +960,6 @@ export interface ResendOTPResponse {
   email?: string;
   email_sent?: boolean;
   requires_otp?: boolean;
-  backup_otp?: string;
-  otp_code?: string;
-  code?: string;
   expires_in_seconds?: number;
 }
 
@@ -989,9 +983,6 @@ export interface RegisterSendOTPResponse {
   requires_otp?: boolean;
   mfa_required?: boolean;
   email_sent?: boolean;
-  backup_otp?: string;
-  otp_code?: string;
-  code?: string;
   expires_in_seconds?: number;
 }
 

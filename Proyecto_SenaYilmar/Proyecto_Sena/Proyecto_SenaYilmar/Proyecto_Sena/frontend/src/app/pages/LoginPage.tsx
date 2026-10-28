@@ -153,7 +153,6 @@ export function LoginPage() {
   const [otpEmail, setOtpEmail] = useState("");
   const [otpDigits, setOtpDigits] = useState<string[]>(["", "", "", "", "", ""]);
   const [resendCooldown, setResendCooldown] = useState(0);
-  const [backupOtp, setBackupOtp] = useState<string | null>(null);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -163,17 +162,7 @@ export function LoginPage() {
     return () => clearInterval(timer);
   }, [resendCooldown]);
 
-  const handleFillBackupOtp = (codeToFill: string) => {
-    const digits = codeToFill.replace(/\D/g, "").slice(0, 6).split("");
-    const updated = ["", "", "", "", "", ""];
-    digits.forEach((d, i) => {
-      if (i < 6) updated[i] = d;
-    });
-    setOtpDigits(updated);
-    if (digits.length >= 6) {
-      document.getElementById('login-otp-5')?.focus();
-    }
-  };
+  
 
   // Alert View: Selección de Ficha activa para aprendices multiprograma
   const [showFichaModal, setShowFichaModal] = useState(false);
@@ -276,8 +265,6 @@ export function LoginPage() {
       const res = await api.requestLogin(emailTrimmed, formData.password);
 
       setOtpEmail(res?.email || emailTrimmed);
-      const backup = (res as any)?.backup_otp || (res as any)?.otp_code || (res as any)?.code || null;
-      setBackupOtp(backup);
       setResendCooldown(60);
       setStep("otp");
       setOtpDigits(["", "", "", "", "", ""]);
@@ -397,10 +384,6 @@ export function LoginPage() {
     if (resendCooldown > 0) return;
     try {
       const res = await api.resendLoginOTP(otpEmail);
-      const backup = (res as any)?.backup_otp || (res as any)?.otp_code || (res as any)?.code || null;
-      if (backup) {
-        setBackupOtp(backup);
-      }
       toast.success("Nuevo código enviado a tu correo.", "Código Reenviado");
       setResendCooldown(60);
     } catch (err: any) {
@@ -677,29 +660,6 @@ export function LoginPage() {
                         />
                       ))}
                     </div>
-
-                    {/* Aviso Asistido para Correos Institucionales con Filtro Demorado */}
-                    {backupOtp && (
-                      <div className="mt-4 p-3.5 bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 rounded-xl text-left">
-                        <div className="flex items-start gap-2.5">
-                          <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
-                          <div className="flex-1 text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-                            <p>
-                              ¿El filtro institucional de tu correo (<span className="font-semibold text-slate-900 dark:text-slate-100">@sena.edu.co</span>) está demorado? Tu código de acceso asistido es:{" "}
-                              <button
-                                type="button"
-                                onClick={() => handleFillBackupOtp(backupOtp)}
-                                className="inline-flex items-center gap-1 font-mono font-bold text-emerald-700 dark:text-emerald-400 bg-white dark:bg-slate-800 px-2 py-0.5 rounded border border-emerald-300 dark:border-emerald-700 hover:bg-emerald-50 dark:hover:bg-slate-700 transition-colors cursor-pointer ml-1"
-                                title="Haz clic para autorrellenar este código"
-                              >
-                                <span>{backupOtp}</span>
-                                <span className="text-[10px] uppercase font-sans tracking-wide text-emerald-600 dark:text-emerald-400">(Usar)</span>
-                              </button>
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                    )}
                   </div>
 
                   <button

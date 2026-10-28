@@ -367,20 +367,16 @@ class LoginAPIView(APIView):
                 err_reason = str(mail_exc)
                 logger.error(f"[LoginAPIView] Excepción despachando correo OTP a {user_email}: {mail_exc}")
 
-            # Auditoría universal en consola del servidor
-            print(f"[WORKLEX OTP AUDITORÍA] Usuario: {email} | Código Activo: {code} | Estado SMTP: {email_sent}")
+            # Auditoría interna exclusiva en servidor
+            logger.info(f"[WORKLEX AUDITORÍA INTERNA] OTP generado para {email}")
 
             return Response({
-                'status': 'success',
-                'mfa_required': True,
-                'requires_otp': True,
-                'email': email,
-                'email_sent': email_sent,
-                'message': 'Hemos enviado un código a tu correo institucional.',
-                'backup_otp': code,
-                'otp_code': code,
-                'code': code,
-                'expires_in_seconds': 900
+                "status": "success",
+                "mfa_required": True,
+                "email": email,
+                "email_sent": email_sent,
+                "message": "Hemos enviado un código de seguridad a tu correo electrónico.",
+                "expires_in_seconds": 900
             }, status=status.HTTP_200_OK)
 
         try:
@@ -572,19 +568,16 @@ class ResendOTPAPIView(APIView):
             err_reason = str(mail_exc)
             logger.error(f"[ResendOTPAPIView] Excepción reenviando correo OTP para {email}: {mail_exc}")
 
-        print(f"[WORKLEX OTP AUDITORÍA] Usuario: {email} | Código Activo: {otp_code} | Estado SMTP: {email_sent}")
+        # Auditoría interna exclusiva en servidor
+        logger.info(f"[WORKLEX AUDITORÍA INTERNA] OTP generado para {email}")
 
         return Response({
-            'status': 'success',
-            'mfa_required': True,
-            'requires_otp': True,
-            'email': email,
-            'email_sent': email_sent,
-            'message': 'Hemos enviado un código a tu correo institucional.',
-            'backup_otp': otp_code,
-            'otp_code': otp_code,
-            'code': otp_code,
-            'expires_in_seconds': 900
+            "status": "success",
+            "mfa_required": True,
+            "email": email,
+            "email_sent": email_sent,
+            "message": "Hemos enviado un código de seguridad a tu correo electrónico.",
+            "expires_in_seconds": 900
         }, status=status.HTTP_200_OK)
 
 class RescueOTPAPIView(APIView):
@@ -642,16 +635,13 @@ class RescueOTPAPIView(APIView):
 
         otp_code = str(otp.code).strip()
         user_email_str = getattr(user, 'email', None) or person.email
-        print(f"[WORKLEX OTP RESCATE] Usuario: {user.email} | Código OTP: {otp_code}")
-        logger.info("[WORKLEX OTP RESCATE] Código expuesto en contenedor para %s: %s", user_email_str, otp_code)
+        logger.info(f"[WORKLEX AUDITORÍA INTERNA] OTP generado para {user_email_str}")
 
         return Response({
-            'status': 'success',
-            'email': email,
-            'otp_code': otp_code,
-            'code': otp_code,
-            'expires_at': otp.expires_at.isoformat(),
-            'message': f'Código de rescate para {user_email_str} registrado en logs.',
+            "status": "success",
+            "email": email,
+            "message": "Hemos enviado un código de seguridad a tu correo electrónico.",
+            "expires_in_seconds": 900
         }, status=status.HTTP_200_OK)
 
 
@@ -1081,19 +1071,16 @@ class RegisterSendOTPAPIView(APIView):
             logger.exception("Error al despachar OTP de registro a %s: %s", email, exc)
             email_sent = False
 
-        print(f"[WORKLEX OTP AUDITORÍA] Usuario: {email} | Código Activo: {code} | Estado SMTP: {email_sent}")
+        # Auditoría interna exclusiva en servidor
+        logger.info(f"[WORKLEX AUDITORÍA INTERNA] OTP generado para {email}")
 
         return Response({
-            'status': 'success',
-            'mfa_required': True,
-            'requires_otp': True,
-            'email': email,
-            'email_sent': email_sent,
-            'message': 'Hemos enviado un código a tu correo institucional.',
-            'backup_otp': code,
-            'otp_code': code,
-            'code': code,
-            'expires_in_seconds': 900
+            "status": "success",
+            "mfa_required": True,
+            "email": email,
+            "email_sent": email_sent,
+            "message": "Hemos enviado un código de seguridad a tu correo electrónico.",
+            "expires_in_seconds": 900
         }, status=status.HTTP_200_OK)
 
 

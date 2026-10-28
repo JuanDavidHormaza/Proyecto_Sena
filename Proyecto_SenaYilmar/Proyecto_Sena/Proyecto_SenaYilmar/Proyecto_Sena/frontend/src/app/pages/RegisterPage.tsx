@@ -377,19 +377,8 @@ export function RegisterPage() {
   const [otpEmail, setOtpEmail] = useState("");
   const [otpDigits, setOtpDigits] = useState<string[]>(["", "", "", "", "", ""]);
   const [resendCooldown, setResendCooldown] = useState(0);
-  const [backupOtp, setBackupOtp] = useState<string | null>(null);
 
-  const handleFillBackupOtp = (codeToFill: string) => {
-    const digits = codeToFill.replace(/\D/g, "").slice(0, 6).split("");
-    const updated = ["", "", "", "", "", ""];
-    digits.forEach((d, i) => {
-      if (i < 6) updated[i] = d;
-    });
-    setOtpDigits(updated);
-    if (digits.length >= 6) {
-      document.getElementById('register-otp-5')?.focus();
-    }
-  };
+  
 
   // ── Modales Post-Verificación de Fichas ────────────────────────────────────
   const [showFichaModal, setShowFichaModal] = useState(false);
@@ -602,9 +591,6 @@ export function RegisterPage() {
         role_id: "APRENDIZ",
         accepted_terms: true,
       });
-
-      const backup = (res as any)?.backup_otp || (res as any)?.otp_code || (res as any)?.code || null;
-      setBackupOtp(backup);
       setOtpEmail(res?.email || emailClean);
       setOtpDigits(["", "", "", "", "", ""]);
       setResendCooldown(60);
@@ -1338,11 +1324,11 @@ export function RegisterPage() {
                     <KeyRound className="w-6 h-6" strokeWidth={1.8} />
                   </div>
                   <h3 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">
-                    Verifica tu cuenta institucional
+                    Verificación de Seguridad
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed max-w-sm mx-auto">
-                    Hemos enviado un código de seguridad de 6 dígitos a tu correo registrado{" "}
-                    <span className="font-semibold text-slate-900 dark:text-white underline">{otpEmail}</span>. Ingrésalo a continuación para activar tu cuenta de Aprendiz en WorkLex SENA.
+                    Hemos enviado un código seguro de 6 dígitos a tu correo:{" "}
+                    <span className="font-semibold text-slate-900 dark:text-white underline">{otpEmail}</span>
                   </p>
                 </div>
 
@@ -1365,29 +1351,6 @@ export function RegisterPage() {
                     />
                   ))}
                 </div>
-
-                {/* Aviso Asistido para Correos Institucionales con Filtro Demorado */}
-                {backupOtp && (
-                  <div className="p-3 bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 rounded-xl text-left my-3">
-                    <div className="flex items-start gap-2.5">
-                      <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
-                      <div className="flex-1 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-                        <p>
-                          ¿El filtro institucional de tu correo (<span className="font-semibold text-slate-900 dark:text-slate-100">@sena.edu.co</span>) está demorado? Tu código de acceso asistido es:{" "}
-                          <button
-                            type="button"
-                            onClick={() => handleFillBackupOtp(backupOtp)}
-                            className="inline-flex items-center gap-1 font-mono font-bold text-emerald-700 dark:text-emerald-400 bg-white dark:bg-slate-800 px-2 py-0.5 rounded border border-emerald-300 dark:border-emerald-700 hover:bg-emerald-50 dark:hover:bg-slate-700 transition-colors cursor-pointer ml-1"
-                            title="Haz clic para autorrellenar este código"
-                          >
-                            <span>{backupOtp}</span>
-                            <span className="text-[10px] uppercase font-sans tracking-wide text-emerald-600 dark:text-emerald-400">(Usar)</span>
-                          </button>
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                )}
 
                 {/* Botón de Reenvío con Cuenta Regresiva de 60s */}
                 <div className="text-center pt-1">
@@ -1430,7 +1393,7 @@ export function RegisterPage() {
                     ) : (
                       <>
                         <CheckCircle2 className="w-4 h-4" strokeWidth={1.8} />
-                        <span>Verificar Cuenta</span>
+                        <span>Completar Registro</span>
                       </>
                     )}
                   </button>
