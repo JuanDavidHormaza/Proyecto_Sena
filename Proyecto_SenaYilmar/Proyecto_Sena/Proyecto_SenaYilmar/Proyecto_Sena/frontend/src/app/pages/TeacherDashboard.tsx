@@ -28,6 +28,13 @@ export function TeacherDashboard() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<"students" | "ficha_requests">("students");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "COMPLETED" | "PENDING">("ALL");
+  const [metrics, setMetrics] = useState({
+    total_students: 0,
+    completed_count: 0,
+    pending_count: 0,
+    average_score: 0,
+  });
   const [results, setResults] = useState<TestResult[]>([]);
   const [selectedResult, setSelectedResult] = useState<TestResult | null>(null);
   const [feedback, setFeedback] = useState("");
@@ -58,7 +65,7 @@ export function TeacherDashboard() {
       const [trackingRes, apiResults, apiUsers, apiRequests] = await Promise.all([
         api.getTeacherStudentsTracking(trackingParams).catch(err => {
           console.warn("[TeacherDashboard] Error loading student tracking:", err);
-          return [] as api.StudentTrackingItem[];
+          return null;
         }),
         api.getTestResults().catch(err => {
           console.warn("[TeacherDashboard] Error loading test results:", err);
@@ -71,7 +78,36 @@ export function TeacherDashboard() {
         }),
       ]);
 
-      const trackingList = Array.isArray(trackingRes) ? trackingRes : [];
+      const rawTracking: any = trackingRes;
+      const trackingList: api.StudentTrackingItem[] = Array.isArray(rawTracking)
+        ? rawTracking
+        : (rawTracking?.students || []);
+
+      const completedCount = (!Array.isArray(rawTracking) && rawTracking?.completed_count !== undefined)
+        ? rawTracking.completed_count
+        : trackingList.filter(s => s.status === 'COMPLETED' || s.has_records).length;
+
+      const pendingCount = (!Array.isArray(rawTracking) && rawTracking?.pending_count !== undefined)
+        ? rawTracking.pending_count
+        : trackingList.filter(s => s.status === 'PENDING' || !s.has_records).length;
+
+      const totalStudents = (!Array.isArray(rawTracking) && rawTracking?.total_students !== undefined)
+        ? rawTracking.total_students
+        : trackingList.length;
+
+      const avgScore = (!Array.isArray(rawTracking) && rawTracking?.average_score !== undefined)
+        ? rawTracking.average_score
+        : (completedCount > 0
+            ? Math.round(trackingList.filter(s => s.has_records).reduce((acc, s) => acc + s.average_score, 0) / completedCount)
+            : 0);
+
+      setMetrics({
+        total_students: totalStudents,
+        completed_count: completedCount,
+        pending_count: pendingCount,
+        average_score: avgScore,
+      });
+
       setStudentsTracking(trackingList);
 
       // Extraer fichas disponibles para el filtro
@@ -173,18 +209,50 @@ export function TeacherDashboard() {
     }
   };
 
-  const handleViewDetails = async (result: TestResult) => {
-    setSelectedResult(result);
-    setFeedback(result.feedback || "");
+    const handleViewDetails = async (target: api.StudentTrackingItem | TestResult) => {
+    let resultToView: TestResult | null = null;
 
-    if (result.id) {
+    if ('email' in target || 'tests_history' in target) {
+      const student = target as api.StudentTrackingItem;
+      const studentDetailedTests = results.filter(r => String(r.userId) === String(student.id));
+      if (studentDetailedTests.length > 0) {
+        resultToView = studentDetailedTests[0];
+      } else if (student.tests_history && student.tests_history.length > 0) {
+        const h = student.tests_history[0];
+        resultToView = {
+          id: h.id,
+          userId: student.id,
+          userName: student.full_name || student.name,
+          studentProgram: student.program,
+          program: student.program,
+          ficha: student.ficha,
+          score: h.score,
+          level: h.level,
+          correctAnswers: h.correctAnswers || 0,
+          totalQuestions: h.totalQuestions || 0,
+          feedback: h.feedback || "",
+          completedAt: h.completedAt || h.date,
+          duration: h.duration || '~15:00',
+          answers: h.answers || [],
+        };
+      }
+    } else {
+      resultToView = target as TestResult;
+    }
+
+    if (!resultToView) return;
+
+    setSelectedResult(resultToView);
+    setFeedback(resultToView.feedback || "");
+
+    if (resultToView.id) {
       try {
-        const fullReview = await api.getExamReview(result.id);
+        const fullReview = await api.getExamReview(resultToView.id);
         if (fullReview) {
-          const resolvedAnswers = fullReview.audit_questions || fullReview.answers || result.answers || [];
+          const resolvedAnswers = fullReview.audit_questions || fullReview.answers || resultToView.answers || [];
           setSelectedResult(prev => ({
             ...prev,
-            ...result,
+            ...resultToView,
             ...fullReview,
             answers: resolvedAnswers,
           }));
@@ -244,21 +312,27 @@ export function TeacherDashboard() {
   };
 
   // Filtrado reactivo de aprendices en tiempo real
-  const filteredStudents = studentsTracking.filter(s => {
+  const filteredStudents = studentsTracking.filter((s) => {
+    // 1. Filtro por Pestañas Rápidas (Todos / Completadas / Pendientes)
+    if (statusFilter === "COMPLETED" && s.status !== "COMPLETED" && !s.has_records) return false;
+    if (statusFilter === "PENDING" && s.status !== "PENDING" && s.has_records) return false;
+
+    // 2. Filtro por Nivel CEFR
+    if (filterLevel === "A" && !(s.has_records && (s.last_level.includes('A1') || s.last_level.includes('A2') || s.last_level.startsWith('A')))) return false;
+    if (filterLevel === "B" && !(s.has_records && (s.last_level.includes('B1') || s.last_level.includes('B2') || s.last_level.startsWith('B')))) return false;
+    if (filterLevel === "pending" && (s.has_records || s.status === "COMPLETED")) return false;
+
+    // 3. Búsqueda de texto
     const sTerm = searchTerm.toLowerCase().trim();
-    const matchesSearch = !sTerm ||
-      s.name.toLowerCase().includes(sTerm) ||
-      s.email.toLowerCase().includes(sTerm) ||
-      s.ficha.toLowerCase().includes(sTerm) ||
-      s.program.toLowerCase().includes(sTerm);
+    if (!sTerm) return true;
 
-    const matchesLevel =
-      filterLevel === "all" ? true :
-      filterLevel === "A" ? (s.has_records && (s.last_level.includes('A1') || s.last_level.includes('A2') || s.last_level.startsWith('A'))) :
-      filterLevel === "B" ? (s.has_records && (s.last_level.includes('B1') || s.last_level.includes('B2') || s.last_level.startsWith('B'))) :
-      filterLevel === "pending" ? !s.has_records : true;
-
-    return matchesSearch && matchesLevel;
+    return (
+      (s.full_name || s.name || "").toLowerCase().includes(sTerm) ||
+      (s.email || "").toLowerCase().includes(sTerm) ||
+      (s.document_number || s.doc_num || "").toLowerCase().includes(sTerm) ||
+      (s.ficha || "").toLowerCase().includes(sTerm) ||
+      (s.program || "").toLowerCase().includes(sTerm)
+    );
   });
 
   return (
@@ -370,321 +444,434 @@ export function TeacherDashboard() {
 
         {activeTab === "students" ? (
           <>
-            {/* Stats */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-          {[
-            { label: "Aprendices", value: stats.totalStudents, icon: Users, color: "sena-blue" },
-            { label: "Pruebas Realizadas", value: stats.totalTests, icon: BarChart3, color: "sena-green" },
-            { label: "Promedio General", value: `${stats.averageScore}%`, icon: TrendingUp, color: "warning" },
-            { label: "Retroalimentaciones", value: stats.feedbackGiven, icon: MessageSquare, color: "destructive" },
-          ].map((stat, index) => (
+            {/* 1. Tarjetas Superiores de Métricas (Estilo SENA / MatDash) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+              {/* Total Aprendices */}
+              <motion.div
+                initial={{ opacity: 0, y: 15 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.05 }}
+                className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800 shadow-xs hover:shadow-md transition-all flex items-center justify-between"
+              >
+                <div>
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Total Aprendices
+                  </span>
+                  <h3 className="text-3xl font-extrabold text-slate-900 dark:text-white mt-1">
+                    {metrics.total_students}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Matriculados en la ficha
+                  </p>
+                </div>
+                <div className="w-12 h-12 rounded-2xl bg-sena-blue/10 text-sena-blue flex items-center justify-center shrink-0">
+                  <Users className="w-6 h-6" strokeWidth={1.8} />
+                </div>
+              </motion.div>
+
+              {/* Actividades Completadas */}
+              <motion.div
+                initial={{ opacity: 0, y: 15 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.1 }}
+                className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800 shadow-xs hover:shadow-md transition-all flex items-center justify-between"
+              >
+                <div>
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Actividades Completadas
+                  </span>
+                  <div className="flex items-center gap-2 mt-1">
+                    <h3 className="text-3xl font-extrabold text-emerald-600 dark:text-emerald-400">
+                      {metrics.completed_count}
+                    </h3>
+                    <span className="px-2 py-0.5 text-xs font-bold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800">
+                      {metrics.total_students > 0 ? Math.round((metrics.completed_count / metrics.total_students) * 100) : 0}%
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Evaluaciones finalizadas
+                  </p>
+                </div>
+                <div className="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center shrink-0">
+                  <CheckCircle2 className="w-6 h-6" strokeWidth={1.8} />
+                </div>
+              </motion.div>
+
+              {/* Actividades Pendientes */}
+              <motion.div
+                initial={{ opacity: 0, y: 15 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.15 }}
+                className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800 shadow-xs hover:shadow-md transition-all flex items-center justify-between"
+              >
+                <div>
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Actividades Pendientes
+                  </span>
+                  <div className="flex items-center gap-2 mt-1">
+                    <h3 className="text-3xl font-extrabold text-amber-600 dark:text-amber-400">
+                      {metrics.pending_count}
+                    </h3>
+                    <span className="px-2 py-0.5 text-xs font-bold rounded-full bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800">
+                      {metrics.total_students > 0 ? Math.round((metrics.pending_count / metrics.total_students) * 100) : 0}%
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Sin presentar evaluación
+                  </p>
+                </div>
+                <div className="w-12 h-12 rounded-2xl bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 border border-amber-200 dark:border-amber-800 flex items-center justify-center shrink-0">
+                  <Clock className="w-6 h-6" strokeWidth={1.8} />
+                </div>
+              </motion.div>
+
+              {/* Promedio Grupal */}
+              <motion.div
+                initial={{ opacity: 0, y: 15 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.2 }}
+                className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800 shadow-xs hover:shadow-md transition-all flex items-center justify-between"
+              >
+                <div>
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Promedio Grupal
+                  </span>
+                  <h3 className={`text-3xl font-extrabold mt-1 ${metrics.average_score >= 60 ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'}`}>
+                    {metrics.average_score}%
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Rendimiento general de la ficha
+                  </p>
+                </div>
+                <div className="w-12 h-12 rounded-2xl bg-[#39A900]/10 text-[#39A900] flex items-center justify-center shrink-0">
+                  <TrendingUp className="w-6 h-6" strokeWidth={1.8} />
+                </div>
+              </motion.div>
+            </div>
+
+            {/* 2. Filtro Rápido por Pestañas y Controles de Búsqueda */}
             <motion.div
-              key={index}
-              initial={{ opacity: 0, y: 20 }}
+              initial={{ opacity: 0, y: 15 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: index * 0.1 }}
-              className="bg-white rounded-2xl p-5 border border-border shadow-sm hover:-translate-y-1 hover:shadow-lg transition-all duration-300 cursor-pointer"
+              transition={{ delay: 0.25 }}
+              className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-border shadow-xs mb-6 space-y-4"
             >
-              <div className={`w-11 h-11 bg-${stat.color}/10 rounded-xl flex items-center justify-center mb-3`}>
-                <stat.icon className={`w-5 h-5 text-${stat.color}`} strokeWidth={1.8} />
+              {/* Botones tipo píldora interactivos sobre la tabla */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-3">
+                <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter("ALL")}
+                    className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer whitespace-nowrap shadow-xs ${
+                      statusFilter === "ALL"
+                        ? "bg-slate-900 dark:bg-white text-white dark:text-slate-900"
+                        : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
+                    }`}
+                  >
+                    <span>Todos</span>
+                    <span className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${
+                      statusFilter === "ALL"
+                        ? "bg-white/20 text-white dark:bg-slate-800 dark:text-white"
+                        : "bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300"
+                    }`}>
+                      {metrics.total_students}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter("COMPLETED")}
+                    className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer whitespace-nowrap shadow-xs ${
+                      statusFilter === "COMPLETED"
+                        ? "bg-emerald-600 text-white"
+                        : "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 border border-emerald-200 dark:border-emerald-800/60"
+                    }`}
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>Completadas</span>
+                    <span className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${
+                      statusFilter === "COMPLETED"
+                        ? "bg-white/20 text-white"
+                        : "bg-emerald-200/80 dark:bg-emerald-800 text-emerald-900 dark:text-emerald-100"
+                    }`}>
+                      {metrics.completed_count}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter("PENDING")}
+                    className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer whitespace-nowrap shadow-xs ${
+                      statusFilter === "PENDING"
+                        ? "bg-amber-600 text-white"
+                        : "bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50 border border-amber-200 dark:border-amber-800/60"
+                    }`}
+                  >
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>Pendientes</span>
+                    <span className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${
+                      statusFilter === "PENDING"
+                        ? "bg-white/20 text-white"
+                        : "bg-amber-200/80 dark:bg-amber-800 text-amber-900 dark:text-amber-100"
+                    }`}>
+                      {metrics.pending_count}
+                    </span>
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-muted-foreground font-medium">
+                    Filtrando: <strong className="text-foreground">{filteredStudents.length}</strong> de {metrics.total_students}
+                  </span>
+                </div>
               </div>
-              <p className="text-2xl font-bold text-foreground">{stat.value}</p>
-              <p className="text-sm text-muted-foreground">{stat.label}</p>
+
+              {/* Búsqueda, Nivel CEFR y Selector de Ficha */}
+              <div className="flex flex-col sm:flex-row gap-3">
+                <div className="relative flex-1">
+                  <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" strokeWidth={1.8} />
+                  <input
+                    type="text"
+                    placeholder="Buscar por nombre, documento o correo institucional..."
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    className="w-full pl-10 pr-4 py-2.5 bg-slate-50 dark:bg-slate-800/60 border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-sena-blue/50 text-xs sm:text-sm"
+                  />
+                  {searchTerm && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchTerm("")}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground text-xs"
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
+
+                <div className="relative min-w-[170px]">
+                  <Filter className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" strokeWidth={1.8} />
+                  <select
+                    value={filterLevel}
+                    onChange={(e) => setFilterLevel(e.target.value)}
+                    className="w-full pl-9 pr-8 py-2.5 bg-slate-50 dark:bg-slate-800/60 border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-sena-blue/50 appearance-none cursor-pointer text-xs sm:text-sm font-medium"
+                  >
+                    <option value="all">Todos los niveles</option>
+                    <option value="A">Nivel A (A1-A2)</option>
+                    <option value="B">Nivel B (B1-B2)</option>
+                    <option value="pending">Sin evaluar</option>
+                  </select>
+                </div>
+
+                <div className="relative min-w-[180px]">
+                  <select
+                    value={selectedFicha}
+                    onChange={(e) => {
+                      const newFicha = e.target.value;
+                      setSelectedFicha(newFicha);
+                      loadDataFromApi(newFicha);
+                    }}
+                    className="w-full py-2.5 px-3.5 bg-slate-50 dark:bg-slate-800/60 border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-sena-blue/50 text-xs sm:text-sm font-semibold text-foreground cursor-pointer"
+                  >
+                    <option value="all">Todas mis Fichas</option>
+                    {availableFichas.map(f => (
+                      <option key={f} value={f}>Ficha: {f}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
             </motion.div>
-          ))}
-        </div>
 
-        {/* Level Distribution */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.4 }}
-          className="bg-white rounded-2xl p-6 border border-border shadow-sm mb-8"
-        >
-          <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
-            <div>
-              <h3 className="font-bold text-foreground">Distribución por Nivel de Dominio CEFR</h3>
-              <p className="text-xs text-muted-foreground">Conteo reactivo de aprendices evaluados en la ficha y programa activo</p>
-            </div>
-            <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-600">
-              {evaluatedStudents.length} de {studentsTracking.length} aprendices evaluados
-            </span>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {[
-              { label: "Básico (A1-A2)", value: basicoCount, color: "#2563EB", bg: "bg-blue-600", percentage: (basicoCount / totalEvaluated) * 100 },
-              { label: "Intermedio / Avanzado (B1-B2)", value: avanzadoCount, color: "#059669", bg: "bg-emerald-600", percentage: (avanzadoCount / totalEvaluated) * 100 },
-            ].map((level, index) => (
-              <div key={index} className="text-center p-4 rounded-xl bg-slate-50/70 border border-slate-200/70 flex items-center justify-between gap-4">
-                <div className="text-left">
-                  <p className="text-sm font-bold text-foreground">{level.label}</p>
-                  <p className="text-xs text-muted-foreground">{level.percentage.toFixed(0)}% del total evaluado</p>
+            {/* 3. Tabla de Seguimiento Pedagógico */}
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-border shadow-sm overflow-hidden mb-8">
+              <div className="p-5 border-b border-border bg-slate-50/60 dark:bg-slate-800/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-base sm:text-lg font-bold text-foreground flex items-center gap-2">
+                    <span>Seguimiento Pedagógico de Aprendices</span>
+                    <span className="text-xs px-2.5 py-0.5 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 font-semibold">
+                      {filteredStudents.length} aprendiz{filteredStudents.length !== 1 ? 'es' : ''}
+                    </span>
+                  </h3>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Supervisión de avances formativos y actividades evaluativas para acompañamiento docente
+                  </p>
                 </div>
-                <div 
-                  className={`w-14 h-14 rounded-2xl flex items-center justify-center text-white text-xl font-bold shadow-xs ${level.bg}`}
+
+                <button
+                  type="button"
+                  onClick={() => loadDataFromApi()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border border-border text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer self-end sm:self-auto"
                 >
-                  {level.value}
-                </div>
+                  <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? "animate-spin" : ""}`} />
+                  <span>Actualizar</span>
+                </button>
               </div>
-            ))}
-          </div>
-        </motion.div>
 
-        {/* Search, Filter by Level and Filter by Ficha */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.5 }}
-          className="flex flex-col sm:flex-row gap-3 mb-6"
-        >
-          <div className="relative flex-1">
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" strokeWidth={1.8} />
-            <input
-              type="text"
-              placeholder="Buscar aprendiz por nombre, documento o correo..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-12 pr-4 py-3 bg-white border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-sena-blue/50 text-sm"
-            />
-          </div>
-          <div className="relative min-w-[200px]">
-            <Filter className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" strokeWidth={1.8} />
-            <select
-              value={filterLevel}
-              onChange={(e) => setFilterLevel(e.target.value)}
-              className="w-full pl-10 pr-8 py-3 bg-white border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-sena-blue/50 appearance-none cursor-pointer text-sm font-medium"
-            >
-              <option value="all">Todos los niveles</option>
-              <option value="A">Básico (A1-A2)</option>
-              <option value="B">Intermedio / Avanzado (B1-B2)</option>
-              <option value="pending">Sin evaluar (Pendiente)</option>
-            </select>
-          </div>
-          <div className="relative min-w-[180px]">
-            <select
-              value={selectedFicha}
-              onChange={(e) => {
-                const newFicha = e.target.value;
-                setSelectedFicha(newFicha);
-                loadDataFromApi(newFicha);
-              }}
-              className="w-full py-3 px-4 bg-white border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-sena-blue/50 text-sm font-semibold text-foreground cursor-pointer"
-            >
-              <option value="all">Todas mis Fichas</option>
-              {availableFichas.map(f => (
-                <option key={f} value={f}>Ficha: {f}</option>
-              ))}
-            </select>
-          </div>
-        </motion.div>
-
-        {/* Students Results */}
-        <div className="space-y-6">
-          {isLoading ? (
-            <div className="space-y-4">
-              {[1, 2, 3].map((i) => (
-                <div key={i} className="bg-white rounded-2xl border border-border p-6 animate-pulse">
-                  <div className="flex items-center justify-between mb-4">
-                    <div className="flex items-center gap-4">
-                      <div className="w-12 h-12 bg-slate-200 rounded-xl" />
-                      <div className="space-y-2">
-                        <div className="h-4 bg-slate-200 rounded w-36" />
-                        <div className="h-3 bg-slate-100 rounded w-48" />
-                      </div>
-                    </div>
-                    <div className="w-16 h-8 bg-slate-100 rounded-lg" />
-                  </div>
-                  <div className="h-16 bg-slate-50 rounded-xl" />
+              {isLoading ? (
+                <div className="p-8 space-y-4">
+                  {[1, 2, 3, 4, 5].map((i) => (
+                    <div key={i} className="h-14 bg-slate-100 dark:bg-slate-800 rounded-xl animate-pulse" />
+                  ))}
                 </div>
-              ))}
-            </div>
-          ) : (
-            filteredStudents.map((student, index) => {
-              const studentDetailedTests = results.filter(r => r.userId === student.id);
-              const effectiveTests: TestResult[] = studentDetailedTests.length > 0
-                ? studentDetailedTests
-                : (student.tests_history || []).map(h => ({
-                    id: h.id,
-                    userId: student.id,
-                    userName: student.name,
-                    studentProgram: student.program,
-                    score: h.score,
-                    level: h.level,
-                    correctAnswers: h.correctAnswers || 0,
-                    totalQuestions: h.totalQuestions || 0,
-                    feedback: h.feedback,
-                    completedAt: h.completedAt || h.date,
-                    duration: h.duration || '~15:00',
-                    answers: [],
-                  }));
+              ) : filteredStudents.length === 0 ? (
+                <div className="text-center py-16 px-4">
+                  <Users className="w-14 h-14 text-muted-foreground/30 mx-auto mb-3" strokeWidth={1.5} />
+                  <h4 className="text-base font-bold text-foreground mb-1">No se encontraron aprendices</h4>
+                  <p className="text-xs text-muted-foreground max-w-sm mx-auto">
+                    No hay aprendices que coincidan con la búsqueda, estado o ficha seleccionada.
+                  </p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-border bg-slate-50/80 dark:bg-slate-800/60 text-xs font-bold text-muted-foreground uppercase tracking-wider">
+                        <th className="py-3.5 px-5">Aprendiz</th>
+                        <th className="py-3.5 px-5">Documento</th>
+                        <th className="py-3.5 px-5">Estado de la Actividad</th>
+                        <th className="py-3.5 px-5">Desempeño / Nivel</th>
+                        <th className="py-3.5 px-5">Fecha de Entrega</th>
+                        <th className="py-3.5 px-5 text-right">Acción</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border text-sm">
+                      {filteredStudents.map((student, idx) => {
+                        const isCompleted = student.status === "COMPLETED" || student.has_records;
+                        const studentDetailedTests = results.filter(r => String(r.userId) === String(student.id));
+                        const hasAuditDetails = isCompleted && (studentDetailedTests.length > 0 || (student.tests_history && student.tests_history.length > 0));
 
-              const isAdvancedLevel = student.last_level.includes('B') || student.last_level.includes('C');
-              const isBasicLevel = student.last_level.includes('A');
-
-              return (
-                <motion.div
-                  key={student.id}
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.05 * Math.min(index, 10) }}
-                  className="bg-white rounded-2xl border border-border shadow-xs overflow-hidden"
-                >
-                  {/* Student Header */}
-                  <div className="p-5 border-b border-border bg-muted/20">
-                    <div className="flex items-center justify-between flex-wrap gap-4">
-                      <div className="flex items-center gap-4">
-                        <div className="w-12 h-12 bg-sena-green rounded-xl flex items-center justify-center text-white font-medium text-lg shadow-xs flex-shrink-0">
-                          {student.name.charAt(0).toUpperCase()}
-                        </div>
-                        <div className="min-w-0 max-w-[340px]">
-                          <h3 className="font-semibold text-foreground truncate" title={student.name}>
-                            {student.name}
-                          </h3>
-                          <p className="text-xs text-muted-foreground truncate" title={student.program}>
-                            {student.program} {student.ficha ? `• Ficha: ${student.ficha}` : ''}
-                          </p>
-                          <div className="mt-1">
-                            {student.has_records ? (
-                              <span className="text-xs text-slate-500">
-                                Última prueba: <strong className="text-slate-800">{student.last_test_date}</strong> • {student.total_tests} intento{student.total_tests !== 1 ? 's' : ''}
-                              </span>
-                            ) : (
-                              <span className="text-xs text-slate-400 italic">
-                                Pendiente por presentar evaluación
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-4">
-                        <div className="text-right hidden sm:block">
-                          <p className="text-xs text-muted-foreground font-medium uppercase tracking-wider">Promedio</p>
-                          {student.has_records ? (
-                            <p className={`text-xl font-bold ${
-                              student.average_score >= 60 ? 'text-emerald-600' : 'text-amber-600'
-                            }`}>
-                              {student.average_score}%
-                            </p>
-                          ) : (
-                            <p className="text-sm font-semibold text-muted-foreground">0%</p>
-                          )}
-                        </div>
-
-                        <div>
-                          {student.has_records ? (
-                            <span className={`px-3 py-1.5 rounded-xl text-xs font-bold inline-block ${
-                              isAdvancedLevel
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                : 'bg-blue-50 text-blue-700 border border-blue-200'
-                            }`}>
-                              {student.last_level}
-                            </span>
-                          ) : (
-                            <span className="px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-100 text-slate-500 border border-slate-200 inline-block">
-                              Sin evaluar
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Results Table or Pending State */}
-                  {student.has_records && effectiveTests.length > 0 ? (
-                    <div className="overflow-x-auto">
-                      <table className="w-full">
-                        <thead>
-                          <tr className="border-b border-border bg-slate-50/50">
-                            <th className="text-left py-3 px-5 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Fecha</th>
-                            <th className="text-left py-3 px-5 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Programa</th>
-                            <th className="text-left py-3 px-5 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Puntuación</th>
-                            <th className="text-left py-3 px-5 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Nivel</th>
-                            <th className="text-left py-3 px-5 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Correctas</th>
-                            <th className="text-left py-3 px-5 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Duración</th>
-                            <th className="text-left py-3 px-5 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Feedback</th>
-                            <th className="text-left py-3 px-5 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Acciones</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {effectiveTests.map((result) => (
-                            <tr key={result.id} className="border-b border-border last:border-0 hover:bg-muted/30 transition-colors">
-                              <td className="py-3.5 px-5 text-sm text-foreground">
-                                {result.completedAt ? new Date(result.completedAt).toLocaleDateString('es-ES', {
-                                  day: 'numeric', month: 'short', year: 'numeric'
-                                }) : '-'}
-                              </td>
-                              <td className="py-3.5 px-5 text-xs font-medium text-slate-700">
-                                <span className="inline-flex items-center px-2 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-200">
-                                  {result.program || result.studentProgram || student.program || "ADSO"}
-                                </span>
-                              </td>
-                              <td className="py-3.5 px-5">
-                                <span className={`text-base font-bold ${
-                                  result.score >= ((result.level || "").startsWith("B") ? 65 : 60) ? 'text-emerald-600' : 'text-amber-600'
-                                }`}>
-                                  {result.score}%
-                                </span>
-                              </td>
-                              <td className="py-3.5 px-5">
-                                <span className={`px-2.5 py-1 rounded-lg text-xs font-bold ${
-                                  result.level.startsWith('B') || result.level.startsWith('C')
-                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                    : 'bg-blue-50 text-blue-700 border border-blue-200'
-                                }`}>
-                                  {result.level}
-                                </span>
-                              </td>
-                              <td className="py-3.5 px-5 text-sm text-muted-foreground">
-                                {result.totalQuestions ? `${result.correctAnswers}/${result.totalQuestions}` : '-'}
-                              </td>
-                              <td className="py-3.5 px-5">
-                                <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
-                                  <Clock className="w-3.5 h-3.5" strokeWidth={1.8} />
-                                  {result.duration || '~15:00'}
+                        return (
+                          <motion.tr
+                            key={student.id}
+                            initial={{ opacity: 0, y: 8 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ delay: 0.02 * Math.min(idx, 15) }}
+                            className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors"
+                          >
+                            {/* 1. Aprendiz: Nombre completo y correo institucional */}
+                            <td className="py-4 px-5">
+                              <div className="flex items-center gap-3">
+                                <div className="w-10 h-10 rounded-xl bg-sena-green/10 text-sena-green border border-sena-green/20 flex items-center justify-center font-bold text-sm shrink-0">
+                                  {(student.full_name || student.name || "A").charAt(0).toUpperCase()}
                                 </div>
-                              </td>
-                              <td className="py-3.5 px-5">
-                                {result.feedback ? (
-                                  <CheckCircle className="w-5 h-5 text-sena-green" strokeWidth={1.8} />
-                                ) : (
-                                  <XCircle className="w-5 h-5 text-muted-foreground/40" strokeWidth={1.8} />
-                                )}
-                              </td>
-                              <td className="py-3.5 px-5">
+                                <div className="min-w-0 max-w-[240px]">
+                                  <p className="font-bold text-foreground text-sm truncate" title={student.full_name || student.name}>
+                                    {student.full_name || student.name}
+                                  </p>
+                                  <p className="text-xs text-muted-foreground truncate" title={student.email}>
+                                    {student.email || "Sin correo registrado"}
+                                  </p>
+                                  <div className="flex items-center gap-1.5 mt-0.5">
+                                    <span className="text-[10px] text-slate-500 font-medium truncate">
+                                      {student.program || "ADSO"} {student.ficha ? `• Ficha ${student.ficha}` : ""}
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+                            </td>
+
+                            {/* 2. Documento */}
+                            <td className="py-4 px-5 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                              {student.document_number || student.doc_num || (
+                                <span className="text-slate-400 italic">No registrado</span>
+                              )}
+                            </td>
+
+                            {/* 3. Estado de la Actividad */}
+                            <td className="py-4 px-5">
+                              {isCompleted ? (
+                                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800 whitespace-nowrap shadow-xs">
+                                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                                  <span>✓ Completada</span>
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800 whitespace-nowrap shadow-xs">
+                                  <Clock className="w-3.5 h-3.5 shrink-0" />
+                                  <span>⏳ Pendiente</span>
+                                </span>
+                              )}
+                            </td>
+
+                            {/* 4. Desempeño / Nivel */}
+                            <td className="py-4 px-5">
+                              {isCompleted ? (
+                                <div className="space-y-1.5 min-w-[150px] max-w-[190px]">
+                                  <div className="flex items-center justify-between text-xs">
+                                    <span className={`font-bold ${
+                                      student.average_score >= 60 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'
+                                    }`}>
+                                      {student.score_percentage || `${student.average_score}%`}
+                                    </span>
+                                    <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase border ${
+                                      student.level.startsWith('B') || student.level.startsWith('C') || student.last_level.startsWith('B')
+                                        ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800"
+                                        : "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800"
+                                    }`}>
+                                      {student.level && student.level !== "Sin presentar" ? student.level : student.last_level}
+                                    </span>
+                                  </div>
+                                  <div className="w-full bg-slate-100 dark:bg-slate-800 h-2 rounded-full overflow-hidden">
+                                    <div
+                                      className={`h-full rounded-full transition-all duration-500 ${
+                                        student.average_score >= 60 ? "bg-emerald-500" : "bg-amber-500"
+                                      }`}
+                                      style={{ width: `${Math.min(Math.max(student.average_score, 5), 100)}%` }}
+                                    />
+                                  </div>
+                                </div>
+                              ) : (
+                                <span className="text-xs text-slate-400 dark:text-slate-500 italic">
+                                  Sin registro
+                                </span>
+                              )}
+                            </td>
+
+                            {/* 5. Fecha de Entrega */}
+                            <td className="py-4 px-5 text-xs text-slate-600 dark:text-slate-400">
+                              {isCompleted && (student.completed_at || student.last_test_date) ? (
+                                <div className="space-y-0.5">
+                                  <p className="font-semibold text-slate-800 dark:text-slate-200">
+                                    {student.completed_at || student.last_test_date}
+                                  </p>
+                                  {student.total_tests > 1 && (
+                                    <p className="text-[10px] text-slate-400">
+                                      {student.total_tests} intentos registrados
+                                    </p>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="text-xs text-slate-400 dark:text-slate-500 italic">
+                                  Aún no presentada
+                                </span>
+                              )}
+                            </td>
+
+                            {/* 6. Acción */}
+                            <td className="py-4 px-5 text-right">
+                              {hasAuditDetails ? (
                                 <button
-                                  onClick={() => handleViewDetails(result)}
-                                  className="flex items-center gap-1.5 px-3 py-1.5 bg-sena-blue text-white rounded-lg hover:bg-sena-blue-light transition-colors text-xs font-medium cursor-pointer"
+                                  type="button"
+                                  onClick={() => handleViewDetails(student)}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-sena-blue hover:bg-sena-blue-light text-white rounded-xl transition-all text-xs font-semibold shadow-xs cursor-pointer"
+                                  title="Revisar intento y retroalimentar"
                                 >
                                   <Eye className="w-3.5 h-3.5" strokeWidth={1.8} />
-                                  Revisar
+                                  <span>Revisar</span>
                                 </button>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  ) : (
-                    <div className="px-5 py-6 text-sm text-muted-foreground italic flex items-center gap-2 bg-slate-50/30">
-                      <Clock className="w-4 h-4 text-muted-foreground/60" strokeWidth={1.8} />
-                      <span>Pendiente por presentar evaluación. Aún no registra intentos en la plataforma.</span>
-                    </div>
-                  )}
-                </motion.div>
-              );
-            })
-          )}
-        </div>
-
-        {!isLoading && filteredStudents.length === 0 && (
-          <div className="text-center py-16 bg-white rounded-2xl border border-border">
-            <Users className="w-16 h-16 text-muted-foreground/30 mx-auto mb-4" strokeWidth={1.8} />
-            <h3 className="text-lg font-semibold text-foreground mb-2">No hay resultados</h3>
-            <p className="text-muted-foreground">No se encontraron aprendices que coincidan con la búsqueda o ficha seleccionada</p>
-          </div>
-        )}
-        </>
+                              ) : isCompleted ? (
+                                <span className="text-xs text-emerald-600 font-medium">Registrado</span>
+                              ) : (
+                                <span className="text-xs text-amber-600/80 font-medium">Pendiente</span>
+                              )}
+                            </td>
+                          </motion.tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </>
         ) : (
           <div className="space-y-6">
             {/* Header info */}

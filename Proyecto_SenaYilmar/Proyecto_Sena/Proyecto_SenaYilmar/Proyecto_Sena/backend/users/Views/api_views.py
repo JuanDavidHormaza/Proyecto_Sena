@@ -1916,15 +1916,23 @@ class RankingViewSet(viewsets.ViewSet):
 
 class TeacherTrackingView(APIView):
     """
-    Endpoint de seguimiento detallado y reactivo de aprendices para docentes e instructores.
-    Conecta directamente con PostgreSQL consultando TestResult reales, calculando promedios,
-    último nivel alcanzado y filtrando estrictamente por programa y ficha.
+    Endpoint de seguimiento pedagógico detallado y reactivo de aprendices para docentes e instructores.
+    Permite supervisar el progreso de los aprendices a cargo, identificar actividades completadas y
+    verificar las pendientes para facilitar el acompañamiento formativo.
+    GET /api/instructor/students-tracking/?ficha=...&program=...
     """
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request):
         user = request.user
         role_id = getattr(user, 'role_id', '')
+
+        # Validación estricta de permisos: Exclusivo para INSTRUCTOR, SUPERADMIN y ADMIN
+        if str(role_id).upper() not in ('INSTRUCTOR', 'SUPERADMIN', 'ADMIN', 'MONITOR', 'TEACHER'):
+            return Response(
+                {'error': 'Acceso no autorizado. Este módulo de seguimiento pedagógico es exclusivo para instructores.'},
+                status=status.HTTP_403_FORBIDDEN
+            )
 
         # Parámetros enviados desde la sesión o filtros del frontend
         ficha_param = (request.query_params.get('ficha') or '').strip()
@@ -1963,6 +1971,10 @@ class TeacherTrackingView(APIView):
         )
 
         tracking_data = []
+        completed_count = 0
+        pending_count = 0
+        completed_scores = []
+
         for student in students_qs.select_related('person').prefetch_related('test_results', 'ficha_requests').order_by('person__first_name', 'person__last_name'):
             student_tests = student.test_results.order_by('-created_at')
             total_tests = student_tests.count()
@@ -1971,19 +1983,6 @@ class TeacherTrackingView(APIView):
             avg_dict = student_tests.aggregate(Avg('score'))
             avg_score = avg_dict.get('score__avg') or 0.0
             last_test = student_tests.first()
-
-            # Clasificación por nivel pedagógico real
-            resolved_level = 'Sin nivel'
-            if last_test:
-                lvl = getattr(last_test, 'level', None)
-                if lvl and lvl not in ('Sin Nivel', 'No Presentado', 'Invalidada'):
-                    resolved_level = lvl
-                elif avg_score >= 70:
-                    resolved_level = 'B1-B2'
-                elif avg_score > 0:
-                    resolved_level = 'A1-A2'
-                else:
-                    resolved_level = lvl or 'Sin nivel'
 
             # Resolver código de ficha asociada
             approved_ficha = student.ficha_requests.filter(status='APROBADA').order_by('-reviewed_at').first()
@@ -1999,19 +1998,60 @@ class TeacherTrackingView(APIView):
             email = person.email if person else ''
             doc_num = person.doc_num if person else ''
 
+            if total_tests > 0:
+                completed_count += 1
+                completed_scores.append(float(avg_score))
+
+                # Clasificación por nivel pedagógico
+                resolved_level = 'A1'
+                if last_test:
+                    lvl = getattr(last_test, 'level', None)
+                    if lvl and lvl not in ('Sin Nivel', 'No Presentado', 'Invalidada'):
+                        resolved_level = lvl
+                    elif avg_score >= 75:
+                        resolved_level = 'B2'
+                    elif avg_score >= 65:
+                        resolved_level = 'B1'
+                    elif avg_score >= 50:
+                        resolved_level = 'A2'
+                    else:
+                        resolved_level = 'A1'
+
+                status_val = "COMPLETED"
+                status_label = "Completada"
+                score_percentage = f"{round(avg_score)}%"
+                score_num = round(float(avg_score), 1)
+                level_val = resolved_level
+                completed_at_val = last_test.created_at.strftime('%Y-%m-%d %H:%M') if (last_test and getattr(last_test, 'created_at', None)) else None
+            else:
+                pending_count += 1
+                status_val = "PENDING"
+                status_label = "Pendiente"
+                score_percentage = None
+                score_num = None
+                level_val = "Sin presentar"
+                completed_at_val = None
+
             tracking_data.append({
                 'id': str(student.user_id),
                 'full_name': full_name,
                 'name': full_name,
                 'email': email,
                 'document_number': doc_num,
+                'doc_num': doc_num,
                 'program': getattr(student, 'program', 'Sin programa') or 'Sin programa',
                 'ficha': ficha_code,
+                'status': status_val,
+                'status_label': status_label,
+                'score_percentage': score_percentage,
+                'score_num': score_num,
+                'level': level_val,
+                'completed_at': completed_at_val,
                 'has_records': total_tests > 0,
                 'total_tests': total_tests,
-                'average_score': round(float(avg_score), 1),
-                'last_level': resolved_level,
-                'last_test_date': last_test.created_at.strftime('%Y-%m-%d %H:%M') if (last_test and getattr(last_test, 'created_at', None)) else None,
+                'average_score': round(float(avg_score), 1) if total_tests > 0 else 0,
+                'last_level': level_val,
+                'last_test_date': completed_at_val,
                 'tests_history': [
                     {
                         'id': str(t.id),
@@ -2028,8 +2068,16 @@ class TeacherTrackingView(APIView):
                 ]
             })
 
-        return Response(tracking_data, status=status.HTTP_200_OK)
+        total_students = len(tracking_data)
+        ficha_average_score = round(sum(completed_scores) / len(completed_scores), 1) if completed_scores else 0.0
 
+        return Response({
+            'total_students': total_students,
+            'completed_count': completed_count,
+            'pending_count': pending_count,
+            'average_score': ficha_average_score,
+            'students': tracking_data,
+        }, status=status.HTTP_200_OK)
 
 
 # ─────────────────────────────────────────────────────────────────────────────

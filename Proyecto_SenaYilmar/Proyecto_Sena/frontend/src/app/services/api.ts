@@ -833,8 +833,15 @@ export interface StudentTrackingItem {
   name: string;
   email: string;
   document_number: string;
+  doc_num?: string;
   program: string;
   ficha: string;
+  status: 'COMPLETED' | 'PENDING';
+  status_label: 'Completada' | 'Pendiente';
+  score_percentage: string | null;
+  score_num: number | null;
+  level: string;
+  completed_at: string | null;
   has_records: boolean;
   total_tests: number;
   average_score: number;
@@ -843,7 +850,15 @@ export interface StudentTrackingItem {
   tests_history: StudentTrackingHistoryItem[];
 }
 
-export async function getTeacherStudentsTracking(params?: { ficha?: string; program?: string }): Promise<StudentTrackingItem[]> {
+export interface TeacherTrackingResponse {
+  total_students: number;
+  completed_count: number;
+  pending_count: number;
+  average_score: number;
+  students: StudentTrackingItem[];
+}
+
+export async function getTeacherStudentsTracking(params?: { ficha?: string; program?: string }): Promise<TeacherTrackingResponse> {
   const query = new URLSearchParams();
   if (params?.ficha && params.ficha !== 'all') query.append('ficha', params.ficha);
   if (params?.program && params.program !== 'all') query.append('program', params.program);
@@ -852,7 +867,7 @@ export async function getTeacherStudentsTracking(params?: { ficha?: string; prog
   const response = await fetch(`${API_BASE}/instructor/students-tracking/${qStr}`, {
     headers: getAuthHeaders(),
   });
-  return handleResponse<StudentTrackingItem[]>(response);
+  return handleResponse<TeacherTrackingResponse>(response);
 }
 
 export async function getTestResults(userId?: string): Promise<ApiTestResult[]> {
