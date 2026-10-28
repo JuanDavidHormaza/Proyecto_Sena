@@ -537,13 +537,45 @@ export function RegisterPage() {
     e.preventDefault();
     setError("");
 
-    if (formData.password.length < 6) {
+    // 1. Definir de forma segura las variables limpias al inicio del alcance de la función
+    const firstNameClean = String(
+      formData.firstName || 
+      (formData as any).first_name || 
+      (formData as any).nombres || 
+      ((formData as any).fullName ? (formData as any).fullName.split(' ')[0] : '') || 
+      ''
+    ).trim();
+
+    const lastNameClean = String(
+      formData.lastName || 
+      (formData as any).last_name || 
+      (formData as any).apellidos || 
+      ((formData as any).fullName ? (formData as any).fullName.split(' ').slice(1).join(' ') : '') || 
+      ''
+    ).trim();
+
+    const emailClean = String(formData.email || '').trim().toLowerCase();
+    const documentClean = String(
+      formData.docNum || 
+      (formData as any).documentNumber || 
+      (formData as any).document_number || 
+      (formData as any).document || 
+      ''
+    ).trim();
+    const passwordClean = String(formData.password || '');
+    const confirmPasswordClean = String(formData.confirmPassword || '');
+    const docTypeClean = String(formData.docType || (formData as any).doc_type || 'CC');
+    const countryClean = String(formData.country || 'Colombia');
+    const phoneClean = formData.phoneNum ? parseInt(String(formData.phoneNum).replace(/\D/g, ""), 10) : undefined;
+
+    // 2. Validaciones de credenciales y términos
+    if (passwordClean.length < 6) {
       setError("La contraseña debe tener al menos 6 caracteres.");
       toast.warning("La contraseña debe tener al menos 6 caracteres.", "Contraseña Corta");
       return;
     }
 
-    if (formData.password !== formData.confirmPassword) {
+    if (passwordClean !== confirmPasswordClean) {
       setError("Las contraseñas no coinciden.");
       toast.error("Las contraseñas no coinciden.", "Validación de Contraseña");
       return;
@@ -555,41 +587,25 @@ export function RegisterPage() {
       return;
     }
 
-    // Obtener el primer nombre de forma segura según la estructura del formulario
-    const rawFirstName = formData.firstName || (formData as any).first_name || (formData as any).nombres || (formData as any).fullName?.split(' ')[0] || '';
-    const firstNameClean = String(rawFirstName).trim();
-
-    // Obtener el apellido de forma segura según la estructura del formulario
-    const rawLastName = formData.lastName || (formData as any).last_name || (formData as any).apellidos || (formData as any).fullName?.split(' ').slice(1).join(' ') || '';
-    const lastNameClean = String(rawLastName).trim();
-
-    // Obtener documento y teléfono limpios
-    const rawDocNum = formData.docNum || (formData as any).doc_num || (formData as any).documento || '';
-    const docClean = String(rawDocNum).trim();
-
-    const rawPhone = formData.phoneNum || (formData as any).phone_num || (formData as any).telefono || '';
-    const phoneClean = rawPhone ? parseInt(String(rawPhone).replace(/\D/g, ""), 10) : undefined;
-
     setIsLoading(true);
 
     try {
-      const emailTrimmed = formData.email.trim().toLowerCase();
       const res = await api.registerSendOTP({
         first_name: firstNameClean,
         last_name: lastNameClean,
-        doc_type: formData.docType,
-        doc_num: docClean,
+        doc_type: docTypeClean,
+        doc_num: documentClean,
         phone_num: phoneClean,
-        country: formData.country || "Colombia",
-        email: emailTrimmed,
-        password: formData.password,
+        country: countryClean,
+        email: emailClean,
+        password: passwordClean,
         role_id: "APRENDIZ",
         accepted_terms: true,
       });
 
       const backup = (res as any)?.backup_otp || (res as any)?.otp_code || (res as any)?.code || null;
       setBackupOtp(backup);
-      setOtpEmail(res?.email || emailTrimmed);
+      setOtpEmail(res?.email || emailClean);
       setOtpDigits(["", "", "", "", "", ""]);
       setResendCooldown(60);
       setStep(3);
