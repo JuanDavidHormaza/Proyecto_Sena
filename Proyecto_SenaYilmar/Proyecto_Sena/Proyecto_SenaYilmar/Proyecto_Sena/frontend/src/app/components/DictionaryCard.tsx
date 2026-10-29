@@ -88,7 +88,7 @@ export function DictionaryCard({
     rawImgLower.includes('multi') ||
     rawAudioLower.includes('multi');
 
-  // Fallback de pronunciación nativa inmediata con SpeechSynthesis (en-US, rate = 0.85) sin bucles
+  // Fallback de pronunciación nativa inmediata con SpeechSynthesis (en-US, rate = 0.88) sin bucles
   const triggerNativeTTS = (text: string) => {
     if (!text || typeof window === 'undefined' || !('speechSynthesis' in window)) {
       setIsPlaying(false);
@@ -99,7 +99,7 @@ export function DictionaryCard({
       isTtsActiveRef.current = true;
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = 'en-US';
-      utterance.rate = 0.85;
+      utterance.rate = 0.88;
 
       utterance.onstart = () => {
         setIsPlaying(true);
@@ -122,7 +122,7 @@ export function DictionaryCard({
   };
 
   const handlePlayAudio = () => {
-    // Si ya está reproduciendo, pausar inmediatamente (toggle de audio)
+    // Si ya está reproduciendo, pausar inmediatamente (toggle Play / Pause)
     if (isPlaying) {
       if (audioRef.current) {
         audioRef.current.pause();
@@ -141,6 +141,7 @@ export function DictionaryCard({
       try {
         const resolvedAudio = resolveMediaUrl(rawAudio, 'dictionary-audios');
         const audio = new Audio(resolvedAudio);
+        audio.loop = false;
         audioRef.current = audio;
         setIsPlaying(true);
 
@@ -152,7 +153,7 @@ export function DictionaryCard({
         audio.onerror = () => {
           setIsPlaying(false);
           audioRef.current = null;
-          // Conmutación inmediata a síntesis de voz nativa del navegador sin bucles
+          // Conmutación inmediata en 0ms a síntesis de voz nativa del navegador sin bucles
           triggerNativeTTS(wordText);
         };
 
@@ -170,7 +171,7 @@ export function DictionaryCard({
     triggerNativeTTS(wordText);
   };
 
-  // Avatar SVG estilizado con degradado inmediato según la especialidad técnica del SENA
+  // Contenedor estilizado con fondo suave, inicial del término e ícono @tabler/icons-react según especialidad
   const avatarTheme = isMecanica
     ? {
         bg: 'bg-gradient-to-br from-amber-500/15 via-amber-500/5 to-orange-500/20 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800',
@@ -190,12 +191,12 @@ export function DictionaryCard({
       };
 
   const initialLetter = (wordText || 'T').charAt(0).toUpperCase();
-  const currentProgram = term.program || 'Formación Técnica';
+  const currentProgram = term.program || activeProgram || 'Formación Técnica';
 
   return (
     <div className={`bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-xs hover:shadow-md transition-all flex flex-col justify-between ${className}`}>
       <div>
-        {/* Contenedor de Imagen con Cero Bloqueos por 404 de MinIO (Fallback en 0ms) */}
+        {/* Contenedor de Imagen con Resiliencia en 0ms ante 404 de MinIO */}
         <div className="w-full h-36 rounded-xl overflow-hidden bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700 flex items-center justify-center mb-4 relative select-none">
           {!imgFailed && imageSrc ? (
             <img
@@ -230,7 +231,7 @@ export function DictionaryCard({
           </div>
         </div>
 
-        {/* Título y Pronunciación en 1 Clic con Opción de Pausa */}
+        {/* Título y Pronunciación Interactiva Play / Pause */}
         <div className="flex items-center justify-between mb-2 gap-2">
           <h3 className="text-lg font-bold text-slate-800 dark:text-white tracking-tight truncate" title={wordText}>
             {wordText}
@@ -243,7 +244,7 @@ export function DictionaryCard({
                 ? 'bg-amber-500 text-white animate-pulse shadow-xs ring-2 ring-amber-300'
                 : 'bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-600 dark:text-emerald-400'
             }`}
-            title={isPlaying ? "Pausar pronunciación" : "Escuchar pronunciación"}
+            title={isPlaying ? 'Pausar pronunciación' : 'Escuchar pronunciación'}
           >
             {isPlaying ? <IconPlayerPause size={18} /> : <IconVolume size={18} />}
           </button>
@@ -262,9 +263,14 @@ export function DictionaryCard({
         )}
       </div>
 
-      {/* Pie dinámico: NUNCA texto quemado */}
+      {/* Pie 100% dinámico sin textos estáticos quemados */}
       <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-400">
-        <span>Programa: <strong className="text-slate-700 dark:text-slate-300">{term.program || 'Formación Técnica'}</strong></span>
+        <span>
+          Programa:{' '}
+          <strong className="text-slate-700 dark:text-slate-300">
+            {term.program || activeProgram || 'Formación Técnica'}
+          </strong>
+        </span>
         <span className="font-mono text-[10px] text-slate-400">SENA CEFR</span>
       </div>
     </div>

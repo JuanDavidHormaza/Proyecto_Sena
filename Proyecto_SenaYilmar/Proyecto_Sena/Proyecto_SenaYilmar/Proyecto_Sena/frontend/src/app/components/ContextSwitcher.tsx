@@ -78,41 +78,26 @@ export function ContextSwitcher() {
       if (resp?.access) {
         sessionStorage.setItem("accessToken", resp.access);
         sessionStorage.setItem("access_token", resp.access);
+        localStorage.setItem("accessToken", resp.access);
       }
       if (resp?.refresh) {
         sessionStorage.setItem("refreshToken", resp.refresh);
+        localStorage.setItem("refreshToken", resp.refresh);
       }
 
       const updatedUser = resp?.user || resp;
       if (updatedUser) {
         updateUser(updatedUser);
       }
-    } catch {
-      // Fallback local en frontend si backend estuviese desconectado
-      const nextFrontendRole = targetContext.role.toLowerCase() === "instructor" ? "teacher" : "student";
-      sessionStorage.setItem("active_role", targetContext.role);
-      sessionStorage.setItem("activeRole", targetContext.role);
-      sessionStorage.setItem("userRole", nextFrontendRole);
-      sessionStorage.setItem("userProgram", targetContext.program_name);
 
-      if (user) {
-        updateUser({
-          ...user,
-          role: nextFrontendRole,
-          active_role: targetContext.role,
-          activeRole: targetContext.role,
-          program: targetContext.program_name,
-          active_context: targetContext,
-        });
+      const isTargetInstructor = targetContext.role.toUpperCase() === "INSTRUCTOR";
+      if (isTargetInstructor && !location.pathname.startsWith("/instructor") && !location.pathname.startsWith("/teacher")) {
+        navigate("/instructor/dashboard");
+      } else if (!isTargetInstructor && (location.pathname.startsWith("/instructor") || location.pathname.startsWith("/teacher"))) {
+        navigate("/dashboard");
       }
-    }
-
-    // Redirigir según el rol del nuevo contexto si es necesario
-    const isTargetInstructor = targetContext.role.toUpperCase() === "INSTRUCTOR";
-    if (isTargetInstructor && !location.pathname.startsWith("/teacher")) {
-      navigate("/teacher");
-    } else if (!isTargetInstructor && location.pathname.startsWith("/teacher")) {
-      navigate("/dashboard");
+    } catch (err) {
+      console.error("Error al conmutar contexto en PostgreSQL:", err);
     }
   };
 

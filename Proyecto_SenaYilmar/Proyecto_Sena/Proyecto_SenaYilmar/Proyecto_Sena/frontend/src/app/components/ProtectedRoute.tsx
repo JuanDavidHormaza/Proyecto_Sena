@@ -57,7 +57,7 @@ export function ProtectedRoute({ children, allowedRoles }: Props) {
     (user.role === "teacher" ? "INSTRUCTOR" : "APRENDIZ")
   ).toUpperCase();
 
-  const effectiveRole = activeRole === "INSTRUCTOR" ? "teacher" : "student";
+  const effectiveRole = (user.role === "admin" || user.role === "superadmin") ? user.role : (activeRole === "INSTRUCTOR" ? "teacher" : "student");
 
   // Permitir acceso si el rol del usuario está permitido, o si tiene rol activo correspondiente
   const hasAccess =
@@ -67,10 +67,9 @@ export function ProtectedRoute({ children, allowedRoles }: Props) {
     (user.role === "admin" || user.role === "superadmin");
 
   if (!hasAccess) {
-    // Redirigir según su rol efectivo con replace para no ensuciar el historial
-    if (effectiveRole === "student") return <Navigate to="/dashboard" replace />;
-    if (effectiveRole === "teacher") return <Navigate to="/teacher" replace />;
     if (user.role === "admin" || user.role === "superadmin") return <Navigate to="/admin" replace />;
+    if (effectiveRole === "teacher" || user.role === "teacher") return <Navigate to="/instructor/dashboard" replace />;
+    if (effectiveRole === "student" || user.role === "student") return <Navigate to="/dashboard" replace />;
     return <Navigate to="/login" replace />;
   }
 

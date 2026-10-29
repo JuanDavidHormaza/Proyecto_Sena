@@ -163,9 +163,12 @@ class ExamStartAPIView(APIView):
 
         first_question = a1_questions[0] if a1_questions else (dictionary_questions[0] if dictionary_questions else None)
 
+        is_empty = len(dictionary_questions) == 0
         return Response({
             'session_id': session_id,
             'user_id': user_id,
+            'program': program or '',
+            'dictionary_empty': is_empty,
             'current_level': 'A1',
             'unlocked_levels': ['A1'],
             'difficulty': 2,
@@ -173,7 +176,11 @@ class ExamStartAPIView(APIView):
             'first_question': first_question,
             'dictionary_questions_count': len(dictionary_questions),
             'questions': dictionary_questions,
-            'message': 'Sesión evaluativa adaptativa iniciada en nivel A1 con vocabulario ADSO.'
+            'message': (
+                'Diccionario en construcción: esta ficha aún no cuenta con vocabulario técnico homologado.'
+                if is_empty
+                else f"Sesión evaluativa adaptativa iniciada en nivel A1 para {program or 'Formación Técnica'}."
+            )
         }, status=status.HTTP_200_OK)
 
 

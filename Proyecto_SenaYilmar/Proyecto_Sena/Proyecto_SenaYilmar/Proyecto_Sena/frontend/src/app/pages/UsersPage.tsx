@@ -10,6 +10,7 @@ import * as api from "../services/api";
 import { User, UserRole } from "../data/users";
 import { useAuth } from "../context/AuthContext";
 import { toast } from "../components/Toast";
+import { UserManagementTable } from "../components/UserManagementTable";
 
 // Helper institucional: Extrae y formatea programa y ficha en dos líneas sin cortes abruptos
 const parseProgramAndFicha = (programRaw?: string) => {
@@ -261,24 +262,37 @@ const UserTableRow: FC<UserTableRowProps> = ({
         )}
       </td>
 
-      {/* Columna 4: Programa / Ficha (Dos líneas limpias sin cortes abruptos) */}
+      {/* Columna 4: Programa / Ficha agrupados en Badges compactos */}
       <td className="py-3.5 px-4">
-        {(() => {
+        {(user as any).programs && (user as any).programs.length > 0 ? (
+          <div className="flex flex-wrap gap-1.5 max-w-[260px]">
+            {(user as any).programs.map((p: any, idx: number) => (
+              <span
+                key={idx}
+                className="inline-flex items-center gap-1 bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 px-2 py-0.5 rounded-md text-xs font-medium border border-slate-200/60"
+                title={`${p.name}${p.ficha_code ? ` (Ficha: ${p.ficha_code})` : ""}`}
+              >
+                <span className="truncate max-w-[150px]">{p.name}</span>
+                {p.ficha_code && (
+                  <span className="font-mono text-[10px] bg-white dark:bg-slate-700 px-1 py-0.2 rounded text-emerald-700 dark:text-emerald-400 font-semibold border border-slate-200 dark:border-slate-600">
+                    {p.ficha_code}
+                  </span>
+                )}
+              </span>
+            ))}
+          </div>
+        ) : (() => {
           const { programName, fichaNumber } = parseProgramAndFicha(user.program);
           return (
-            <div className="flex flex-col min-w-0 max-w-[200px]" title={user.program || "Sin asignar"}>
-              <span className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate inline-block">
-                {programName}
+            <div className="flex flex-wrap gap-1.5 max-w-[240px]" title={user.program || "Sin asignar"}>
+              <span className="inline-flex items-center gap-1 bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 px-2 py-0.5 rounded-md text-xs font-medium border border-slate-200/60">
+                <span className="truncate max-w-[150px]">{programName}</span>
+                {fichaNumber && (
+                  <span className="font-mono text-[10px] bg-white dark:bg-slate-700 px-1 py-0.2 rounded text-emerald-700 dark:text-emerald-400 font-semibold border border-slate-200 dark:border-slate-600">
+                    {fichaNumber}
+                  </span>
+                )}
               </span>
-              {fichaNumber ? (
-                <span className="text-[11px] font-mono text-slate-400 dark:text-slate-500 mt-0.5 inline-block">
-                  {fichaNumber}
-                </span>
-              ) : (
-                <span className="text-[11px] text-slate-400/70 dark:text-slate-500/70">
-                  General
-                </span>
-              )}
             </div>
           );
         })()}
@@ -798,9 +812,22 @@ export const UsersPage = () => {
           firstName: u.firstName,
           lastName: u.lastName,
           program: u.program || "",
-        }));
+          programs: (u as any).programs,
+          roles: (u as any).roles,
+        } as any));
 
-      setUsers(converted);
+      const deduped = new Map<string, User>();
+      for (const usr of converted) {
+        const key = (usr.docNum && usr.docNum.trim()) ? `doc:${usr.docNum.trim()}` : `email:${(usr.email || usr.id).toLowerCase()}`;
+        const existing = deduped.get(key) as any;
+        if (!existing) {
+          deduped.set(key, usr);
+        } else {
+          const merged = [...(existing.programs || []), ...((usr as any).programs || [])];
+          existing.programs = merged.filter((p: any, idx: number, arr: any[]) => arr.findIndex((x: any) => x.name === p.name && x.ficha_code === p.ficha_code) === idx);
+        }
+      }
+      setUsers(Array.from(deduped.values()));
     } catch (err: any) {
       toast.error(err?.message || "Error al cargar los usuarios institucionales");
     } finally {
@@ -917,8 +944,9 @@ export const UsersPage = () => {
 
     // Petición en segundo plano: PATCH /api/users/<id>/ con { "role": nuevo_rol }
     try {
-      await api.updateUser(userId, { role: newRole } as any);
-      toast.success(`Rol actualizado a ${ROLE_LABELS[newRole]}`, "Rol Actualizado");
+      const backendRole = newRole === "student" ? "APRENDIZ" : newRole === "teacher" ? "INSTRUCTOR" : "ADMINISTRADOR";
+      await api.updateUser(userId, { role: backendRole } as any);
+      toast.success(`Rol actualizado a ${ROLE_LABELS[newRole]} en PostgreSQL`, "Rol Actualizado");
     } catch (err: any) {
       setUsers((prev) =>
         prev.map((u) => (u.id === userId ? { ...u, role: previousRole } : u))
@@ -1049,42 +1077,16 @@ export const UsersPage = () => {
           </div>
         ) : (
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-sm overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <UserTableHeader />
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                  {paginatedUsers.map((user) => (
-                    <UserTableRow
-                      key={user.id}
-                      user={user}
-                      isSelf={user.id === authUser?.id}
-                      onToggleStatus={handleToggleUserStatus}
-                      onDeleteClick={setUserToDelete}
-                      onEditClick={setUserToEdit}
-                      onRoleChange={handleRoleChange}
-                      onViewPermissions={setUserForPermissions}
-                    />
-                  ))}
-                  {filteredUsers.length === 0 && (
-                    <tr>
-                      <td colSpan={6} className="py-16 text-center">
-                        <div className="flex flex-col items-center justify-center p-6 text-muted-foreground">
-                          <div className="w-16 h-16 rounded-2xl bg-muted/50 flex items-center justify-center mb-3">
-                            <Users className="w-8 h-8 text-muted-foreground/40" strokeWidth={1.5} />
-                          </div>
-                          <p className="text-base font-semibold text-foreground">No se encontraron usuarios</p>
-                          <p className="text-sm text-muted-foreground mt-1 max-w-sm">
-                            {searchTerm || filterRole !== 'all' || filterUserStatus !== 'all'
-                              ? "No hay resultados que coincidan con los filtros de búsqueda aplicados."
-                              : "No hay usuarios registrados en el sistema institucional."}
-                          </p>
-                        </div>
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+            <UserManagementTable
+              users={paginatedUsers}
+              currentUserId={authUser?.id}
+              hasActiveFilters={Boolean(searchTerm || filterRole !== "all" || filterUserStatus !== "all")}
+              onToggleStatus={handleToggleUserStatus}
+              onDeleteClick={setUserToDelete}
+              onEditClick={setUserToEdit}
+              onRoleChange={handleRoleChange}
+              onViewPermissions={setUserForPermissions}
+            />
 
             {/* Paginación Modular */}
             {filteredUsers.length > 0 && (

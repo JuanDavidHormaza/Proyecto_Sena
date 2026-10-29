@@ -81,15 +81,11 @@ export function getSessionNamespace(role?: string): 'worklex_session_admin' | 'w
 
 // ─── Rutina de Logout Definitiva ─────────────────────────────────────────────
 
-export const executeLogout = (redirectUrl: string = '/login?logout=success'): void => {
+export const executeLogout = (redirectUrl: string = '/login'): void => {
   try {
+    clearAllTokens();
     sessionStorage.clear();
-    localStorage.removeItem('accessToken');
-    localStorage.removeItem('access_token');
-    localStorage.removeItem('refreshToken');
-    localStorage.removeItem('refresh_token');
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
+    localStorage.clear();
 
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       navigator.serviceWorker.getRegistrations().then((regs) => {
@@ -508,28 +504,12 @@ export function AuthProvider({ children }: AuthProviderProps) {
       // ignore
     }
 
-    const targetUrl = reason === 'idle_timeout' ? '/login?reason=idle_timeout' : '/login?logout=success';
+    const targetUrl = reason === 'idle_timeout' ? '/login?reason=idle_timeout' : '/login';
     executeLogout(targetUrl);
   }, []);
 
-  // 1. Destrucción en beforeunload
-  useEffect(() => {
-    const handleBeforeUnload = () => {
-      try {
-        sessionStorage.clear();
-        localStorage.removeItem('token');
-        localStorage.removeItem('access_token');
-        localStorage.removeItem('user');
-      } catch {
-        // ignore
-      }
-    };
-
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => {
-      window.removeEventListener('beforeunload', handleBeforeUnload);
-    };
-  }, []);
+  // 1. Persistencia limpia de sesión JWT activa en recargas de página (F5)
+  // El cierre de sesión se ejecuta exclusivamente al pulsar "Cerrar Sesión", expiración de JWT o inactividad (15 min).
 
   // 2. Auto-logout por inactividad tras 15 minutos sin registrar eventos
   useEffect(() => {

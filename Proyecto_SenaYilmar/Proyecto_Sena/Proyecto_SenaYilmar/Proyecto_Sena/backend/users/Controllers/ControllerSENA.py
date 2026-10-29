@@ -12,6 +12,7 @@ from ..Models.modelsSENA import Person, User, Subject, DigitalDictionary, TestRe
 ROLE_MAP = {
     'SUPERADMIN': 'superadmin',
     'ADMIN': 'admin',
+    'ADMINISTRADOR': 'admin',
     'INSTRUCTOR': 'teacher',
     'MONITOR': 'teacher',
     'APRENDIZ': 'student',
@@ -86,9 +87,8 @@ def get_permissions_by_role(role):
 
 def _build_user_response(user, person):
     """Construye el dict de usuario que espera el frontend."""
-    frontend_role = ROLE_MAP.get(user.role_id)
-    if not frontend_role:
-        frontend_role = ROLE_MAP.get(str(user.role_id).upper(), 'student')
+    raw_role = getattr(user, 'role_id', None) or getattr(user, 'role', None) or getattr(person, 'role', 'APRENDIZ')
+    frontend_role = ROLE_MAP.get(raw_role) or ROLE_MAP.get(str(raw_role).upper(), 'student')
 
     phone_num = getattr(person, 'phone_num', None)
     country = getattr(person, 'country', 'Colombia') or 'Colombia'
@@ -487,7 +487,7 @@ class UserController:
                 p_raw = (u.program or '').strip()
                 if p_raw:
                     m = re.search(r'\d{6,8}', p_raw)
-                    f_code = m.group(0) if m else '2670123'
+                    f_code = m.group(0) if m else ('3520681' if 'mecanic' in p_raw.lower() or 'mecánica' in p_raw.lower() else ('2554901' if 'multi' in p_raw.lower() else ('2670142' if 'adso' in p_raw.lower() or 'software' in p_raw.lower() else 'N/A')))
                     p_name = re.sub(r'[-\s]*\d{6,8}[-\s]*', '', p_raw).strip() or p_raw
                     key = (f_code, p_name)
                     if key not in seen_progs:
@@ -1419,8 +1419,9 @@ class FichaRequestController:
         if not db_user:
             return FichaRequest.objects.none()
 
-        user_id = db_user.user_id
-        role = db_user.role_id
+        raw_uid = db_user.user_id if hasattr(db_user, 'user_id') else (db_user.id if hasattr(db_user, 'id') else db_user.pk)
+        user_id = int(raw_uid)
+        role = getattr(db_user, 'role_id', None) or getattr(db_user, 'role', None) or getattr(getattr(db_user, 'person', None), 'role', 'APRENDIZ')
 
         if role in ('ADMIN', 'SUPERADMIN'):
             # Vista de auditoría general para el administrador
@@ -1548,9 +1549,6 @@ class FichaRequestController:
         req.admin_notes = notes or f"Rechazada por el docente responsable: {inst_name}."
         req.save(update_fields=['status', 'admin_notes', 'reviewed_at', 'reviewed_by', 'assigned_instructor'])
         return req, None
-        req.admin_notes = notes or f"Rechazada por el docente responsable: {inst_name}."
-        req.save(update_fields=['status', 'admin_notes', 'reviewed_at', 'reviewed_by', 'assigned_instructor'])
-        return req, None
 
 
 class SupportTicketController:
@@ -1563,7 +1561,9 @@ class SupportTicketController:
         if not description or not str(description).strip():
             return None, 'La descripción detallada del caso es obligatoria.'
 
-        real_user = getattr(user, '_user', user)
+        real_user = _resolve_db_user(user)
+        if not real_user:
+            return None, 'Usuario no válido en PostgreSQL.'
         person = real_user.person
 
         ticket = SupportTicket.objects.create(
@@ -1590,7 +1590,9 @@ class SupportTicketController:
         if not isinstance(user_id, int) and hasattr(user, 'user_id'):
             user_id = user.user_id
 
-        real_user = getattr(user, '_user', user)
+        real_user = _resolve_db_user(user)
+        if not real_user:
+            return SupportTicket.objects.none()
         role = getattr(user, 'role_id', None) or getattr(real_user, 'role_id', None)
 
         if role in ('ADMIN', 'SUPERADMIN'):

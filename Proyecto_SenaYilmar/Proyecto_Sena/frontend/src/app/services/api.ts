@@ -477,7 +477,7 @@ async function handleResponse<T>(response: Response): Promise<T> {
  
 
 async function refreshToken(): Promise<boolean> {
-  const refresh = sessionStorage.getItem('refreshToken');
+  const refresh = sessionStorage.getItem('refreshToken') || localStorage.getItem('refreshToken');
   if (!refresh) return false;
   
   try {
@@ -491,6 +491,7 @@ async function refreshToken(): Promise<boolean> {
     
     const data = await response.json();
     sessionStorage.setItem('accessToken', data.access);
+    localStorage.setItem('accessToken', data.access);
     return true;
   } catch {
     return false;
@@ -838,8 +839,20 @@ export interface StudentTrackingItem {
   ficha: string;
   status: 'COMPLETED' | 'PENDING';
   status_label: 'Completada' | 'Pendiente';
-  score_percentage: string | null;
+  score_percentage: number | string | null;
+  score_percentage_formatted?: string | null;
+  attempts_count?: number;
   score_num: number | null;
+  skills_breakdown?: {
+    Reading: number;
+    Listening: number;
+    Writing: number;
+    Speaking: number;
+  } | null;
+  reading_score?: number | null;
+  listening_score?: number | null;
+  writing_score?: number | null;
+  speaking_score?: number | null;
   level: string;
   completed_at: string | null;
   has_records: boolean;
@@ -854,6 +867,7 @@ export interface TeacherTrackingResponse {
   total_students: number;
   completed_count: number;
   pending_count: number;
+  class_average?: number;
   average_score: number;
   students: StudentTrackingItem[];
 }

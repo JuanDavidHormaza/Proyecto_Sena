@@ -56,7 +56,7 @@ import {
   IconHeadphones,
   IconPencil,
   IconBook2,
-  IconTool,
+  IconSettings,
   IconMovie,
 } from "@tabler/icons-react";
 import { getLevelFromScore } from "../data/questionsA1";
@@ -832,7 +832,7 @@ function StudentVocabCard({
       word.includes("piston") ||
       word.includes("valve")
     ) {
-      return { Icon: IconTool, color: "text-amber-600" };
+      return { Icon: IconSettings, color: "text-amber-600" };
     }
 
     // 2. Especialidad: Producción Multimedia
@@ -1039,7 +1039,7 @@ function StudentVocabCard({
 
       {/* 3. Práctica de Pronunciación por Voz (Modo Estudio Aprendiz) */}
       <div className="px-4 pb-3 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500">
-        <span>Programa: <strong className="text-slate-700 dark:text-slate-300">{term.program || 'General'}</strong></span>
+        <span>Programa: <strong className="text-slate-700 dark:text-slate-300">{term.program || activeProgram || 'Formación Técnica'}</strong></span>
         <button
           type="button"
           onClick={() => onVoicePractice(term)}
@@ -1279,11 +1279,8 @@ export function DashboardPage({ defaultTab }: { defaultTab?: "overview" | "study
   };
 
   // Estados del Espacio de Estudio de Vocabulario (Aislamiento Estricto por Ficha)
-  const [studyTerms, setStudyTerms] = useState<api.ApiDocument[]>(() => {
-    const isTargetAdso = isAdsoFicha(activeProgram);
-    return isTargetAdso ? FALLBACK_ADSO_TERMS : [];
-  });
-  const [isLoadingTerms, setIsLoadingTerms] = useState(false);
+  const [studyTerms, setStudyTerms] = useState<api.ApiDocument[]>([]);
+  const [isLoadingTerms, setIsLoadingTerms] = useState(true);
   const [selectedLevel, setSelectedLevel] = useState<string>("all");
   const [selectedCompetence, setSelectedCompetence] = useState<string>("all");
   const initialSearch = searchParams.get("term") || "";
@@ -1366,24 +1363,12 @@ export function DashboardPage({ defaultTab }: { defaultTab?: "overview" | "study
         if (Array.isArray(docs) && docs.length > 0) {
           setStudyTerms(docs);
         } else {
-          // Si es ADSO y el usuario está en ADSO, cargar banco de respaldo; de lo contrario estado vacío formal
-          const isTargetAdso = isAdsoFicha(selectedDictProgram) || isAdsoFicha(activeProgram);
-          if (isTargetAdso) {
-            setStudyTerms(FALLBACK_ADSO_TERMS);
-          } else {
-            // Programa sin términos en BD -> Estado Vacío formal sin fallos
-            setStudyTerms([]);
-          }
+          setStudyTerms([]);
         }
       } catch (err) {
         console.warn("Fallo al conectar con diccionario en API:", err);
         if (isCancelled) return;
-        const isTargetAdso = isAdsoFicha(selectedDictProgram) || isAdsoFicha(activeProgram);
-        if (isTargetAdso) {
-          setStudyTerms(FALLBACK_ADSO_TERMS);
-        } else {
-          setStudyTerms([]);
-        }
+        setStudyTerms([]);
       } finally {
         if (!isCancelled) {
           setIsLoadingTerms(false);
@@ -1550,7 +1535,7 @@ export function DashboardPage({ defaultTab }: { defaultTab?: "overview" | "study
       window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = "en-US";
-      utterance.rate = 0.85; // Velocidad pedagógica para aprendizaje técnico
+      utterance.rate = 0.88; // Velocidad pedagógica para aprendizaje técnico
       if (termId) {
         setPlayingTermId(termId);
         utterance.onend = () => setPlayingTermId(null);
@@ -1865,7 +1850,7 @@ export function DashboardPage({ defaultTab }: { defaultTab?: "overview" | "study
                 Hola, {userName.split(" ")[0]}
               </h1>
               <p className="text-base sm:text-lg text-slate-600 dark:text-slate-400 mt-1">
-                Continúa fortaleciendo tus competencias en inglés técnico para desarrollo de software.
+                Continúa fortaleciendo tus competencias en inglés técnico para {activeProgram ? formatProgramFichaHeader(activeProgram) : "tu formación profesional SENA"}.
               </p>
             </div>
             <div
@@ -1968,15 +1953,15 @@ export function DashboardPage({ defaultTab }: { defaultTab?: "overview" | "study
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-semibold text-amber-600 dark:text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
                         <Clock className="w-3.5 h-3.5" />
-                        Evaluación Pendiente de Asignación
+                        Diccionario en construcción
                       </span>
                     </div>
 
                     <h3 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
-                      Prueba de Nivel de Inglés Técnico
+                      Diccionario en construcción — Examen Deshabilitado
                     </h3>
                     <p className="p-3.5 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 text-amber-900 dark:text-amber-200 text-xs sm:text-sm leading-relaxed">
-                      No hay un diccionario asignado a tu ficha actualmente. El examen estará disponible una vez tu instructor asigne el contenido.
+                      Aún no existen términos homologados para tu ficha activa. El Placement Test adaptativo se habilitará automáticamente cuando exista contenido homologado para tu especialidad.
                     </p>
                   </div>
 

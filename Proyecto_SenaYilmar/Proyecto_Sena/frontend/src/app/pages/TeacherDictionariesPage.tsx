@@ -45,7 +45,7 @@ import {
   IconHeadphones,
   IconPencil,
   IconBook2,
-  IconTool,
+  IconSettings,
   IconMovie,
 } from "@tabler/icons-react";
 import { UserAccountMenu } from "../components/UserAccountMenu";
@@ -54,7 +54,7 @@ import * as api from "../services/api";
 import { BrandLogo } from "../components/BrandLogo";
 import { RoleSwitcher } from "../components/RoleSwitcher";
 import { resolveMediaUrl } from "../services/api";
-import { Document, mockDocuments } from "../data/users";
+import { Document } from "../data/users";
 import { toast } from "../components/Toast";
 
 export type DictionaryDocument = Document & {
@@ -139,7 +139,7 @@ export const getTablerFallbackIcon = (doc: { name?: string; wordId?: string; com
     word.includes("piston") ||
     word.includes("valve")
   ) {
-    return { Icon: IconTool, color: "text-amber-600" };
+    return { Icon: IconSettings, color: "text-amber-600" };
   }
 
   // 2. Especialidad: Producción Multimedia
@@ -190,7 +190,8 @@ export const getTablerFallbackIcon = (doc: { name?: string; wordId?: string; com
 export function TeacherDictionariesPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const [documents, setDocuments] = useState<DictionaryDocument[]>(mockDocuments);
+  const [documents, setDocuments] = useState<DictionaryDocument[]>([]);
+  const [programVideos, setProgramVideos] = useState<api.ProgramVideo[]>([]);
   const [subjects, setSubjects] = useState<api.ApiSubject[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedSubject, setSelectedSubject] = useState("all");
@@ -299,9 +300,12 @@ export function TeacherDictionariesPage() {
       }));
 
       setDocuments(convertedDocs);
+      const vids = await api.getProgramVideos(cleanProg || selectedProgram || "ADSO").catch(() => []);
+      setProgramVideos(convertedDocs.length > 0 && Array.isArray(vids) ? vids : []);
     } catch (error) {
-      console.warn("Fallo al conectar con backend, usando documentos de respaldo:", error);
-      setDocuments(mockDocuments);
+      console.warn("Fallo al conectar con backend:", error);
+      setDocuments([]);
+      setProgramVideos([]);
     } finally {
       setIsLoading(false);
     }
@@ -379,7 +383,7 @@ export function TeacherDictionariesPage() {
       totalImagesCount: filteredTerms.filter((d) => Boolean(d.imageUrl || (d as any).image || (d as any).image_url)).length,
     };
   }, [filteredTerms]);
-  const totalVideosCount = 3;
+  const totalVideosCount = useMemo(() => (filteredTerms.length > 0 ? programVideos.length : 0), [filteredTerms, programVideos]);
 
   // Contadores dinámicos sincronizados por Habilidad (Category / Skill) y Nivel CEFR
   const skillCounts = useMemo(() => {
@@ -416,7 +420,7 @@ export function TeacherDictionariesPage() {
       window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = "en-US";
-      utterance.rate = 0.85;
+      utterance.rate = 0.88;
       setPlayingAudioId(docId);
       utterance.onend = () => {
         setPlayingAudioId(null);
@@ -611,7 +615,7 @@ export function TeacherDictionariesPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 sm:gap-4">
             <button
-              onClick={() => navigate("/teacher")}
+              onClick={() => navigate("/instructor/dashboard")}
               className="flex items-center gap-3 sm:gap-4 p-1.5 rounded-2xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer group text-left"
               title="Regresar al panel del docente"
             >
@@ -653,7 +657,7 @@ export function TeacherDictionariesPage() {
         {/* ─── Encabezado de Página y Botón de Acción Principal ─── */}
         <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="mb-8">
           <button
-            onClick={() => navigate("/teacher")}
+            onClick={() => navigate("/instructor/dashboard")}
             className="inline-flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white mb-4 transition-colors cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" strokeWidth={1.75} />
@@ -981,7 +985,7 @@ export function TeacherDictionariesPage() {
                   <div className="space-y-1 mb-3 text-xs text-slate-500 dark:text-slate-400">
                     <div className="flex items-center gap-2">
                       <FolderOpen className="w-3.5 h-3.5 flex-shrink-0 text-slate-400" strokeWidth={1.75} />
-                      <span className="truncate">{doc.program || "Todos los programas"}</span>
+                      <span className="truncate">{doc.program || selectedProgram || "Formación Técnica"}</span>
                     </div>
                     <div className="flex items-center gap-2">
                       <FileText className="w-3.5 h-3.5 flex-shrink-0 text-slate-400" strokeWidth={1.75} />

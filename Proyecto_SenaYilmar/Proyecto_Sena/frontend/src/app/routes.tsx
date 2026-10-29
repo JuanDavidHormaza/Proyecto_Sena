@@ -99,11 +99,23 @@ export const router = createBrowserRouter([
       },
       {
         path: "/instructor",
-        element: <Navigate to="/teacher" replace />,
+        element: <Navigate to="/instructor/dashboard" replace />,
       },
       {
         path: "/instructor/dashboard",
-        element: <Navigate to="/teacher" replace />,
+        element: (
+          <ProtectedRoute allowedRoles={["teacher"]}>
+            {withSuspense(TeacherDashboard)}
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: "/instructor/dictionaries",
+        element: (
+          <ProtectedRoute allowedRoles={["teacher"]}>
+            {withSuspense(TeacherDictionariesPage)}
+          </ProtectedRoute>
+        ),
       },
       {
         path: "/teacher/dictionaries",

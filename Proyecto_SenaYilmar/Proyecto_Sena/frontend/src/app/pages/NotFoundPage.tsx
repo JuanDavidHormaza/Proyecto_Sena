@@ -22,7 +22,7 @@ export function NotFoundPage() {
     if (!isAuthenticated || !user) return "/login";
     switch (user.role) {
       case "teacher":
-        return "/teacher";
+        return "/instructor/dashboard";
       case "admin":
       case "superadmin":
         return "/admin";

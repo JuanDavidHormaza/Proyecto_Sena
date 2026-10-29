@@ -30,9 +30,9 @@ PROGRAM_NAMES = {
 
 # Palabras clave (sin tildes, en minúscula) que identifican cada programa en textos libres
 _KEYWORDS = {
-    PROGRAM_ADSO: ('adso', 'software', 'analisis y desarrollo', 'analisis'),
-    PROGRAM_MECANICA: ('mecanica', 'mecanic'),
-    PROGRAM_MULTIMEDIA: ('multimedia', 'multi'),
+    PROGRAM_ADSO: ('adso', 'software', 'analisis y desarrollo', '2670142'),
+    PROGRAM_MECANICA: ('mecanica', 'mecanic', '3520681'),
+    PROGRAM_MULTIMEDIA: ('multimedia', 'multi', '2554901'),
 }
 
 # Variantes (con y sin tilde) buscadas con icontains sobre la columna `program` de la BD
@@ -74,6 +74,8 @@ def program_q(key: str) -> Q:
         q |= Q(subject__subject_id='MECANICA')
     elif key == PROGRAM_MULTIMEDIA:
         q |= Q(subject__subject_id='MULTIMEDIA')
+    if not q:
+        return Q(pk__in=[])
     return q
 
 

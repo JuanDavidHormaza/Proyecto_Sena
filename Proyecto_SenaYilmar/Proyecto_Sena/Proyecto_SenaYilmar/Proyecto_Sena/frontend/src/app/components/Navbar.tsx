@@ -49,7 +49,7 @@ export const Navbar: React.FC<NavbarProps> = ({ links, activePath, onLinkClick }
     { label: "Inicio", path: "/" },
     {
       label: "Evaluación",
-      path: user?.role === "student" ? "/dashboard" : user?.role === "teacher" ? "/teacher" : "/admin",
+      path: user?.role === "student" ? "/dashboard" : user?.role === "teacher" ? "/instructor/dashboard" : "/admin",
     },
     { label: "Diccionario Técnico", path: "/dictionary" },
   ];
@@ -67,7 +67,7 @@ export const Navbar: React.FC<NavbarProps> = ({ links, activePath, onLinkClick }
   const getDashboardPath = () => {
     const role = (user?.role || sessionStorage.getItem("userRole") || "").toLowerCase();
     if (role === "admin" || role === "superadmin") return "/admin";
-    if (role === "teacher") return "/teacher";
+    if (role === "teacher") return "/instructor/dashboard";
     return "/dashboard";
   };
 

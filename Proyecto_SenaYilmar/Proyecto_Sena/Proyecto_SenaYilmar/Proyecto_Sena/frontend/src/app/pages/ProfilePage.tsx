@@ -63,7 +63,7 @@ const ROLE_LABELS: Record<string, string> = {
 const ROLE_DASHBOARDS: Record<string, string> = {
   superadmin: "/admin",
   admin: "/admin",
-  teacher: "/teacher",
+  teacher: "/instructor/dashboard",
   student: "/dashboard",
 };
 

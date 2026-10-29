@@ -238,6 +238,8 @@ export function QuizPage() {
     };
   }, []);
 
+  const [isDictionaryEmpty, setIsDictionaryEmpty] = useState(false);
+
   // Cargar preguntas dinámicas adaptativas fijando el orden de manera inmutable antes de renderizar
   useEffect(() => {
     let isMounted = true;
@@ -248,27 +250,26 @@ export function QuizPage() {
 
       try {
         setIsLoadingBank(true);
-        const startData = await api.startAdaptiveExam(userId || undefined, activeProgram).catch((err) => {
-          console.warn("Iniciando evaluación con banco local de respaldo:", err);
-          return null;
+        const startData: any = await api.startAdaptiveExam(userId || undefined, activeProgram).catch((err) => {
+          console.warn("[QuizPage] No se pudo iniciar evaluación desde API:", err);
+          return { dictionary_empty: true, questions: [] };
         });
 
         if (!isMounted) return;
 
-        const dictQuestions =
-          startData?.questions && startData.questions.length > 0
-            ? startData.questions
-            : undefined;
+        if (startData?.dictionary_empty || !Array.isArray(startData?.questions) || startData.questions.length === 0) {
+          setIsDictionaryEmpty(true);
+          return;
+        }
 
-        // Inicializar el banco de preguntas adaptativo fijando el orden de manera inmutable
-        engineRef.current.initialize(dictQuestions);
+        setIsDictionaryEmpty(false);
+        engineRef.current.initialize(startData.questions);
         const lockedState = engineRef.current.getSessionState();
         setEngineState(lockedState);
       } catch (err) {
-        console.warn("Error inicializando motor adaptativo con respaldo local:", err);
+        console.warn("[QuizPage] Error inicializando motor adaptativo:", err);
         if (isMounted) {
-          engineRef.current.initialize();
-          setEngineState(engineRef.current.getSessionState());
+          setIsDictionaryEmpty(true);
         }
       } finally {
         if (isMounted) {
@@ -900,6 +901,42 @@ export function QuizPage() {
     if (diff >= 8) stars = 3;
     return Array(stars).fill(0);
   };
+
+  if (isDictionaryEmpty) {
+    return (
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center p-4">
+        <div className="bg-white dark:bg-slate-900 rounded-3xl p-8 sm:p-10 max-w-lg w-full shadow-xl border-2 border-dashed border-amber-300 dark:border-amber-800 text-center space-y-5">
+          <div className="w-16 h-16 rounded-2xl bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 mx-auto flex items-center justify-center border border-amber-200 dark:border-amber-800">
+            <AlertCircle className="w-8 h-8" />
+          </div>
+          <div className="space-y-2">
+            <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white">
+              Diccionario en construcción
+            </h2>
+            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+              La ficha o programa activo <strong>{activeProgram || "actual"}</strong> aún no cuenta con vocabulario técnico homologado en la base de datos. El examen adaptativo permanece deshabilitado hasta que exista contenido homologado.
+            </p>
+          </div>
+          <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
+            <button
+              type="button"
+              disabled
+              className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 text-xs font-bold cursor-not-allowed"
+            >
+              Examen Deshabilitado
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate("/dashboard")}
+              className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#39A900] hover:bg-[#2e8600] text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+            >
+              Volver a mi Panel
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (!currentQuestion) {
     return (

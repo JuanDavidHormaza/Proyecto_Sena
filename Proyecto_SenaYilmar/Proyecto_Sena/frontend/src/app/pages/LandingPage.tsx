@@ -17,6 +17,7 @@ import {
   IconUserCheck,
 } from "@tabler/icons-react";
 import { useAuth } from "../context/AuthContext";
+import { isTokenExpired } from "../utils/sessionManager";
 import { BrandLogo } from "../components/BrandLogo";
 
 export function LandingPage() {
@@ -40,6 +41,7 @@ export function LandingPage() {
     String(token).trim() !== "" &&
     token !== "null" &&
     token !== "undefined" &&
+    !isTokenExpired(token) &&
     isAuthenticated === true &&
     user !== null &&
     user?.id
@@ -48,7 +50,7 @@ export function LandingPage() {
   const getDashboardPath = () => {
     const role = (user?.role || sessionStorage.getItem("userRole") || "").toLowerCase();
     if (role === "admin" || role === "superadmin") return "/admin";
-    if (role === "teacher") return "/teacher";
+    if (role === "teacher") return "/instructor/dashboard";
     return "/dashboard";
   };
 
@@ -86,23 +88,15 @@ export function LandingPage() {
                 <span>Ir a mi Panel</span>
               </button>
             ) : (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => navigate("/login")}
-                  className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold text-xs sm:text-sm transition-all cursor-pointer"
-                >
-                  <IconLogin size={16} stroke={2} />
-                  <span>Iniciar Sesión</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => navigate("/register")}
-                  className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs sm:text-sm shadow-xs hover:shadow transition-all cursor-pointer active:scale-98"
-                >
-                  <span>Registrarse</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => navigate("/login")}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm shadow-sm hover:shadow transition-all cursor-pointer active:scale-98"
+                title="Ingresar a WorkLex SENA"
+              >
+                <IconLogin size={18} stroke={2} />
+                <span>Ingresar</span>
+              </button>
             )}
           </div>
         </div>

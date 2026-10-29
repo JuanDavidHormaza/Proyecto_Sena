@@ -210,7 +210,7 @@ export function LoginPage() {
       return;
     }
     if (userRole === "teacher") {
-      navigate("/teacher", { replace: true });
+      navigate("/instructor/dashboard", { replace: true });
       return;
     }
 

@@ -394,6 +394,16 @@ function VocabCard({
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   const [imgError, setImgError] = useState(false);
+  const vocabAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (vocabAudioRef.current) {
+        vocabAudioRef.current.pause();
+        vocabAudioRef.current = null;
+      }
+    };
+  }, []);
 
   const wordName = doc.name;
   const level = (doc.level || "A1").toUpperCase();
@@ -434,6 +444,11 @@ function VocabCard({
   // Reproducción de audio interactiva en un clic con soporte para pausar
   const handlePlayAudio = () => {
     if (isPlayingAudio) {
+      if (vocabAudioRef.current) {
+        vocabAudioRef.current.pause();
+        vocabAudioRef.current.currentTime = 0;
+        vocabAudioRef.current = null;
+      }
       if (typeof window !== "undefined" && "speechSynthesis" in window) {
         window.speechSynthesis.cancel();
       }
@@ -456,7 +471,12 @@ function VocabCard({
     const audioUrl = `/api/media/dictionary-audios/${cleanAudioKey}`;
 
     const audio = new Audio(audioUrl);
-    audio.onended = () => setIsPlayingAudio(false);
+    audio.loop = false;
+    vocabAudioRef.current = audio;
+    audio.onended = () => {
+      vocabAudioRef.current = null;
+      setIsPlayingAudio(false);
+    };
     audio.onerror = fallbackTTS;
     audio.play().catch(fallbackTTS);
   };
@@ -1115,7 +1135,19 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
         answers: r.answers ?? [],
       }));
 
-      setUsers(convertedUsers);
+      const dedupedUsersMap = new Map<string, User>();
+      for (const usr of convertedUsers) {
+        const key = (usr.docNum && usr.docNum.trim()) ? `doc:${usr.docNum.trim()}` : `email:${(usr.email || usr.id).toLowerCase()}`;
+        const existing = dedupedUsersMap.get(key);
+        if (!existing) {
+          dedupedUsersMap.set(key, usr);
+        } else {
+          const mergedProgs = [...(existing.programs || []), ...(usr.programs || [])];
+          const uniqueProgs = mergedProgs.filter((p, idx, arr) => arr.findIndex(x => x.name === p.name && x.ficha_code === p.ficha_code) === idx);
+          existing.programs = uniqueProgs;
+        }
+      }
+      setUsers(Array.from(dedupedUsersMap.values()));
       setSubjects(convertedSubjects);
       setDocuments(convertedDocs);
       setTestResults(convertedResults);
@@ -1200,10 +1232,11 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
     }
 
     const previousRole = target.role;
+    const previousRoles = target.roles;
 
     // 1. Actualización optimista inmediata en 0 milisegundos
     setUsers(prev =>
-      prev.map(u => (u.id === userId ? { ...u, role: normFrontend as any } : u))
+      prev.map(u => (u.id === userId ? { ...u, role: normFrontend as any, roles: [newRole] } : u))
     );
 
     try {
@@ -1213,7 +1246,7 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
     } catch (err: any) {
       // 3. Reversión si falló la API
       setUsers(prev =>
-        prev.map(u => (u.id === userId ? { ...u, role: previousRole } : u))
+        prev.map(u => (u.id === userId ? { ...u, role: previousRole, roles: previousRoles } : u))
       );
       toast.error(err?.message || "Error al actualizar rol del usuario");
     }
@@ -1694,9 +1727,9 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
     { id: "overview",   label: "Resumen",                 icon: BarChart3 },
     { id: "tickets",    label: "Mesa de Ayuda",           icon: LifeBuoy,   badge: pendingTicketsCount },
     { id: "analytics",  label: "Estadísticas",            icon: PieChart  },
-    { id: "users",      label: "Usuarios",                icon: Users     },
+    { id: "users",      label: "Gestión de Usuarios",     icon: Users     },
     { id: "documents",  label: "Diccionarios Técnicos",   icon: BookOpen  },
-    { id: "subjects",   label: "Competencias Evaluadas",  icon: Layers    },
+    { id: "subjects",   label: "Competencias",            icon: Layers    },
   ];
 
   const uploadCat = uploadForm.file ? getFileCategory(uploadForm.file.name) : null;
@@ -2313,32 +2346,7 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
                                 </span>
                               </td>
                               <td className="py-3.5 px-5 whitespace-nowrap">
-                                {user.roles && user.roles.length > 1 ? (
-                                  <div className="flex flex-wrap gap-1 max-w-[200px]">
-                                    {user.roles.map((r, idx) => {
-                                      const lower = r.toLowerCase();
-                                      const normRole =
-                                        lower === 'instructor' || lower === 'docente'
-                                          ? 'teacher'
-                                          : lower === 'aprendiz' || lower === 'alumno' || lower === 'estudiante'
-                                          ? 'student'
-                                          : lower === 'superadmin' || lower === 'super_admin'
-                                          ? 'superadmin'
-                                          : lower === 'admin' || lower === 'administrador'
-                                          ? 'admin'
-                                          : lower;
-                                      return (
-                                        <span
-                                          key={idx}
-                                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold inline-flex items-center gap-1 ${ROLE_COLORS[normRole] || 'bg-slate-100 text-slate-700'}`}
-                                        >
-                                          <span className="w-1.5 h-1.5 rounded-full bg-current opacity-70" />
-                                          {ROLE_LABELS[normRole] || r}
-                                        </span>
-                                      );
-                                    })}
-                                  </div>
-                                ) : isSelf || isTargetSuperAdmin ? (
+                                {isSelf || isTargetSuperAdmin ? (
                                   <span
                                     className={`rounded-full px-3 py-1 text-xs font-semibold inline-flex items-center gap-1.5 opacity-90 cursor-not-allowed ${ROLE_COLORS[user.role] || 'bg-slate-100 text-slate-600'}`}
                                     title={isSelf ? "Tu cuenta activa (No modificable)" : "Super Administrador (Protegido)"}

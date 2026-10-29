@@ -4,7 +4,7 @@ import logging
 from typing import List, Dict, Optional, Any
 from django.db.models import Q
 from users.Models.modelsSENA import DigitalDictionary, Subject
-from users.dictionary_programs import program_q, canonical_program_key, PROGRAM_NAMES, PROGRAM_ADSO, PROGRAM_MECANICA, PROGRAM_MULTIMEDIA
+from users.dictionary_programs import program_q, canonical_program_key, extract_ficha_code, clean_program_name, PROGRAM_NAMES, PROGRAM_ADSO, PROGRAM_MECANICA, PROGRAM_MULTIMEDIA
 
 logger = logging.getLogger(__name__)
 
@@ -364,12 +364,16 @@ class ExamEngineService:
         canon = canonical_program_key(program)
         if canon:
             return canon
+        if not program or not str(program).strip():
+            return PROGRAM_ADSO
         p_upper = str(program).upper()
-        if 'MECAN' in p_upper:
+        if 'MECAN' in p_upper or '3520681' in p_upper:
             return PROGRAM_MECANICA
-        if 'MULTI' in p_upper:
+        if 'MULTI' in p_upper or '2554901' in p_upper:
             return PROGRAM_MULTIMEDIA
-        return PROGRAM_ADSO
+        if 'ADSO' in p_upper or 'SOFTWARE' in p_upper or '2670142' in p_upper:
+            return PROGRAM_ADSO
+        return 'CUSTOM'
 
     @classmethod
     def get_terms_by_level(cls, level: str, program: Optional[str] = None) -> List[Any]:
@@ -400,8 +404,20 @@ class ExamEngineService:
             program = None
 
         norm_program = cls.normalize_program_key(program)
-        official_prog_name = PROGRAM_NAMES.get(norm_program, 'Análisis y Desarrollo de Software')
-        p_filter = program_q(norm_program)
+        if norm_program == 'CUSTOM':
+            clean_p = clean_program_name(program or '')
+            f_code = extract_ficha_code(program)
+            official_prog_name = clean_p or str(program or 'Formación Técnica').strip()
+            p_filter = Q()
+            if clean_p:
+                p_filter |= Q(program__icontains=clean_p)
+            if f_code:
+                p_filter |= Q(ficha__icontains=f_code) | Q(program__icontains=f_code)
+            if not p_filter:
+                return []
+        else:
+            official_prog_name = PROGRAM_NAMES.get(norm_program, 'Análisis y Desarrollo de Software')
+            p_filter = program_q(norm_program)
 
         # ── 1. Queryset Base Estrictamente Filtrado por Programa ──
         qs = DigitalDictionary.objects.filter(p_filter).select_related('subject')
@@ -432,6 +448,11 @@ class ExamEngineService:
                 terms.extend(lvl_pool)
             random.shuffle(terms)
             terms = terms[:total_questions]
+
+        # Si la ficha/programa no tiene diccionario cargado en PostgreSQL, retornar lista vacía (Diccionario en construcción)
+        if not terms:
+            logger.info("Diccionario en construcción para '%s' (0 términos homologados). Examen deshabilitado.", program or norm_program)
+            return []
 
         questions: List[Dict[str, Any]] = []
 
@@ -513,7 +534,7 @@ class ExamEngineService:
 
         # ── 3. MÓDULO WRITING / GRAMMAR: Sintaxis, Morfología en Contexto y Sinónimos ──
         # Extraído 100% del diccionario de ejercicios correspondiente a este programa
-        prog_exercises = PROGRAM_WRITING_EXERCISES.get(norm_program, PROGRAM_WRITING_EXERCISES['ADSO'])
+        prog_exercises = list(PROGRAM_WRITING_EXERCISES.get(norm_program, []))
         random.shuffle(prog_exercises)
         writing_picks = prog_exercises[:6]
 

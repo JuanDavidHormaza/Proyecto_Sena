@@ -216,7 +216,7 @@ export function TeacherDashboard() {
       const student = target as api.StudentTrackingItem;
       const studentDetailedTests = results.filter(r => String(r.userId) === String(student.id));
       if (studentDetailedTests.length > 0) {
-        resultToView = studentDetailedTests[0];
+        resultToView = { ...studentDetailedTests[0], skills_breakdown: student.skills_breakdown } as any;
       } else if (student.tests_history && student.tests_history.length > 0) {
         const h = student.tests_history[0];
         resultToView = {
@@ -234,7 +234,8 @@ export function TeacherDashboard() {
           completedAt: h.completedAt || h.date,
           duration: h.duration || '~15:00',
           answers: h.answers || [],
-        };
+          skills_breakdown: student.skills_breakdown,
+        } as any;
       }
     } else {
       resultToView = target as TestResult;
@@ -351,7 +352,7 @@ export function TeacherDashboard() {
               <RoleSwitcher />
               <HeaderActionTools />
               <button
-                onClick={() => navigate('/dictionary')}
+                onClick={() => navigate('/instructor/dictionaries')}
                 className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-sena-green/10 text-sena-green hover:bg-sena-green hover:text-white border border-sena-green/30 font-semibold text-xs sm:text-sm transition-all shadow-xs cursor-pointer"
                 title="Gestión de Diccionarios Técnicos por Ficha"
               >
@@ -417,7 +418,7 @@ export function TeacherDashboard() {
             }`}
           >
             <Users className="w-4 h-4" />
-            <span>Aprendices y Evaluaciones</span>
+            <span>Seguimiento de Aprendices</span>
           </button>
           <button
             type="button"
@@ -429,7 +430,7 @@ export function TeacherDashboard() {
             }`}
           >
             <Inbox className="w-4 h-4" />
-            <span>Solicitudes de Ficha</span>
+            <span>Bandeja de Fichas</span>
             {pendingRequestsCount > 0 && (
               <span className={`px-2 py-0.5 rounded-full text-xs font-extrabold ${
                 activeTab === "ficha_requests"
@@ -439,6 +440,14 @@ export function TeacherDashboard() {
                 {pendingRequestsCount}
               </span>
             )}
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate("/instructor/dictionaries")}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-sm text-muted-foreground hover:bg-muted hover:text-foreground transition-all cursor-pointer whitespace-nowrap"
+          >
+            <BookOpen className="w-4 h-4" />
+            <span>Gestor de Vocabulario</span>
           </button>
         </div>
 
@@ -791,18 +800,20 @@ export function TeacherDashboard() {
                               )}
                             </td>
 
-                            {/* 4. Desempeño / Nivel */}
+                            {/* 4. Desempeño / Nivel CEFR y Desglose por Habilidad */}
                             <td className="py-4 px-5">
                               {isCompleted ? (
-                                <div className="space-y-1.5 min-w-[150px] max-w-[190px]">
+                                <div className="space-y-1.5 min-w-[200px] max-w-[250px]">
                                   <div className="flex items-center justify-between text-xs">
                                     <span className={`font-bold ${
-                                      student.average_score >= 60 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'
+                                      student.average_score >= 60 ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"
                                     }`}>
-                                      {student.score_percentage || `${student.average_score}%`}
+                                      {typeof student.score_percentage === "number"
+                                        ? `${student.score_percentage}%`
+                                        : (student.score_percentage_formatted || student.score_percentage || `${student.average_score}%`)}
                                     </span>
                                     <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase border ${
-                                      student.level.startsWith('B') || student.level.startsWith('C') || student.last_level.startsWith('B')
+                                      (student.level || "").startsWith("B") || (student.level || "").startsWith("C") || (student.last_level || "").startsWith("B")
                                         ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800"
                                         : "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800"
                                     }`}>
@@ -817,6 +828,22 @@ export function TeacherDashboard() {
                                       style={{ width: `${Math.min(Math.max(student.average_score, 5), 100)}%` }}
                                     />
                                   </div>
+                                  {student.skills_breakdown && (
+                                    <div className="grid grid-cols-4 gap-1 pt-0.5 text-[10px] font-semibold">
+                                      <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300 text-center" title="Reading">
+                                        R:{student.skills_breakdown.Reading ?? student.reading_score ?? student.average_score}%
+                                      </span>
+                                      <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300 text-center" title="Listening">
+                                        L:{student.skills_breakdown.Listening ?? student.listening_score ?? student.average_score}%
+                                      </span>
+                                      <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 text-center" title="Writing">
+                                        W:{student.skills_breakdown.Writing ?? student.writing_score ?? student.average_score}%
+                                      </span>
+                                      <span className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300 text-center" title="Speaking">
+                                        S:{student.skills_breakdown.Speaking ?? student.speaking_score ?? student.average_score}%
+                                      </span>
+                                    </div>
+                                  )}
                                 </div>
                               ) : (
                                 <span className="text-xs text-slate-400 dark:text-slate-500 italic">
@@ -1280,7 +1307,8 @@ export function TeacherDashboard() {
                       pct = Math.round((correct / count) * 100);
                     } else {
                       // Si no hay reactivos detallados, usar competencyScores o desglose por habilidad de process
-                      const fromProc = procCompScores[c.id] ?? procCompScores[c.id.toLowerCase()] ?? procAbility[c.id]?.score;
+                      const sb = ((selectedResult as any).skills_breakdown || {}) as any;
+                      const fromProc = sb[c.id] ?? procCompScores[c.id] ?? procCompScores[c.id.toLowerCase()] ?? procAbility[c.id]?.score;
                       if (fromProc !== undefined && typeof fromProc === "number") {
                         pct = fromProc;
                       } else if (c.id === "Speaking" && (selectedResult as any).speaking_score !== undefined) {
