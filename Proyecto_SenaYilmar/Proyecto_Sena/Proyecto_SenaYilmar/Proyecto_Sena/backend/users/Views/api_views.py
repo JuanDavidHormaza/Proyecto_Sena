@@ -1938,8 +1938,8 @@ class TeacherTrackingView(APIView):
         ficha_param = (request.query_params.get('ficha') or '').strip()
         program_param = (request.query_params.get('program') or '').strip()
 
-        # Si el usuario es INSTRUCTOR / MONITOR y no se pasaron filtros explícitos, usar su programa asignado
-        if not ficha_param and not program_param and role_id in ('INSTRUCTOR', 'MONITOR'):
+        # Si no se enviaron filtros explícitos, auto-detectar primera ficha asignada al docente
+        if not ficha_param and not program_param:
             user_prog = getattr(user, 'program', '') or ''
             if user_prog:
                 import re
@@ -1948,6 +1948,19 @@ class TeacherTrackingView(APIView):
                     ficha_param = f_match.group(1)
                 else:
                     program_param = user_prog.split('(')[0].strip()
+            if not ficha_param and not program_param:
+                first_req = getattr(user, 'ficha_requests', None)
+                if first_req and first_req.filter(status='APROBADA').exists():
+                    ficha_param = first_req.filter(status='APROBADA').first().ficha_code
+                else:
+                    first_student = User.objects.filter(role_id__iexact='APRENDIZ').exclude(program__isnull=True).exclude(program='').first()
+                    if first_student and first_student.program:
+                        import re
+                        f_match = re.search(r'\((\d+)\)', first_student.program) or re.search(r'\b(\d{6,8})\b', first_student.program)
+                        if f_match:
+                            ficha_param = f_match.group(1)
+                        else:
+                            program_param = first_student.program.split('(')[0].strip()
 
         students_qs = User.objects.filter(role_id__iexact='APRENDIZ')
 
@@ -2019,10 +2032,11 @@ class TeacherTrackingView(APIView):
 
                 status_val = "COMPLETED"
                 status_label = "Completada"
-                score_percentage = f"{round(avg_score)}%"
+                score_percentage = round(float(avg_score), 1)
                 score_num = round(float(avg_score), 1)
                 level_val = resolved_level
                 completed_at_val = last_test.created_at.strftime('%Y-%m-%d %H:%M') if (last_test and getattr(last_test, 'created_at', None)) else None
+                attempts_count_val = total_tests
             else:
                 pending_count += 1
                 status_val = "PENDING"
@@ -2031,6 +2045,7 @@ class TeacherTrackingView(APIView):
                 score_num = None
                 level_val = "Sin presentar"
                 completed_at_val = None
+                attempts_count_val = 0
 
             tracking_data.append({
                 'id': str(student.user_id),
@@ -2044,9 +2059,11 @@ class TeacherTrackingView(APIView):
                 'status': status_val,
                 'status_label': status_label,
                 'score_percentage': score_percentage,
+                'score_percentage_formatted': f"{round(score_num)}%" if score_num is not None else None,
                 'score_num': score_num,
                 'level': level_val,
                 'completed_at': completed_at_val,
+                'attempts_count': attempts_count_val,
                 'has_records': total_tests > 0,
                 'total_tests': total_tests,
                 'average_score': round(float(avg_score), 1) if total_tests > 0 else 0,
@@ -2075,6 +2092,7 @@ class TeacherTrackingView(APIView):
             'total_students': total_students,
             'completed_count': completed_count,
             'pending_count': pending_count,
+            'class_average': ficha_average_score,
             'average_score': ficha_average_score,
             'students': tracking_data,
         }, status=status.HTTP_200_OK)

@@ -58,6 +58,247 @@ function categoryMeta(cat: FileCategory) {
   }
 }
 
+// ─── Funciones Auxiliares de Formato de Programa SENA ──────────────────────
+export function getProgramTitle(termProg?: string, selected?: string) {
+  const p = (termProg || selected || '').toLowerCase();
+  if (p.includes('mecanic') || p.includes('mecánica')) return 'Mecánica Industrial';
+  if (p.includes('multi') || p.includes('multimedia')) return 'Producción Multimedia';
+  return 'ADSO';
+};
+
+export function formatProgramName(programName?: string, selected?: string) {
+  const p = (programName || selected || '').toLowerCase();
+  if (p.includes('mecanic') || p.includes('mecánica')) return 'Mecánica Industrial';
+  if (p.includes('multi') || p.includes('multimedia')) return 'Producción Multimedia';
+  if (p.includes('adso') || p.includes('software')) return 'ADSO';
+  return programName || selected || 'Formación Técnica';
+};
+
+export function getProgramDisplayName(programName?: string) {
+  return getProgramTitle(programName);
+};
+
+
+export const SENA_OFFICIAL_PROGRAMS = [
+  "Análisis y Desarrollo de Software (ADSO)",
+  "Programación para Analítica de Datos",
+  "Mecánica Industrial",
+  "Redes y Telecomunicaciones",
+  "Producción Multimedia",
+  "Seguridad Informática",
+  "Automatización Industrial",
+  "Gestión Empresarial",
+  "Diseño Gráfico",
+];
+
+// ─── Tipos ───────────────────────────────────────────────────────────────────
+type TabType = "overview" | "tickets" | "users" | "documents" | "subjects" | "analytics";
+type ExtendedDocument = Document & {
+  objectUrl?: string;
+  category?: FileCategory;
+  definition?: string;
+  synonyms?: string;
+  level?: string;
+  competence?: string;
+  audioUrl?: string;
+  videoUrl?: string;
+  imageUrl?: string;
+};
+
+// ─── Etiquetas de rol para mostrar ───────────────────────────────────────────
+const ROLE_LABELS: Record<string, string> = {
+  superadmin: "SuperAdministrador",
+  admin: "Administrador",
+  teacher: "Instructor",
+  student: "Aprendiz",
+};
+
+const ROLE_COLORS: Record<string, string> = {
+  superadmin: "bg-purple-100 text-purple-700",
+  admin: "bg-destructive/10 text-destructive",
+  teacher: "bg-sena-blue/10 text-sena-blue",
+  student: "bg-sena-green/10 text-sena-green",
+};
+
+const ROLE_TO_BACKEND: Record<string, "ADMIN" | "APRENDIZ" | "INSTRUCTOR"> = {
+  admin: "ADMIN",
+  teacher: "INSTRUCTOR",
+  student: "APRENDIZ",
+};
+
+const PASS_THRESHOLD: Record<string, number> = {
+  A1: 60,
+  A2: 60,
+  B1: 65,
+  B2: 70,
+};
+
+const MONTH_LABELS = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
+
+function isPassingResult(result: api.ApiTestResult) {
+  return result.score >= (PASS_THRESHOLD[result.level] ?? 60);
+}
+
+function toValidDate(value?: string) {
+  const date = value ? new Date(value) : new Date();
+  return Number.isNaN(date.getTime()) ? new Date() : date;
+}
+
+// ─── Las 4 Competencias Lingüísticas Oficiales del Marco CEFR ────────────────
+export interface CEFRSkillDefinition {
+  id: "Reading" | "Listening" | "Writing" | "Speaking";
+  name: string;
+  nameEn: string;
+  code: string;
+  icon: any;
+  color: string;
+  badgeBg: string;
+  badgeText: string;
+  borderClass: string;
+  weightPercentage: number;
+  status: "Activa" | "Configurable";
+  description: string;
+  evaluationMode: string;
+  levels: string[];
+  learningOutcomes: string[];
+  matches: (doc: any) => boolean;
+}
+
+export const SYSTEM_COMPETENCIAS: CEFRSkillDefinition[] = [
+  {
+    id: "Reading",
+    name: "Comprensión Lectora",
+    nameEn: "Reading Comprehension",
+    code: "CEFR-RDG",
+    icon: BookOpen,
+    color: "#0284c7",
+    badgeBg: "bg-sky-50 text-sky-700 border-sky-200",
+    badgeText: "text-sky-700",
+    borderClass: "border-sky-500",
+    weightPercentage: 25,
+    status: "Activa",
+    description: "Comprensión e interpretación de especificaciones técnicas, requerimientos de software, arquitecturas, lectura crítica y léxico profesional en contexto.",
+    evaluationMode: "Preguntas de lectura contextualizada, análisis de requerimientos funcionales y selección múltiple objetiva.",
+    levels: ["A1", "A2", "B1", "B2"],
+    learningOutcomes: [
+      "Interpretar documentación y especificaciones técnicas en inglés según requerimientos.",
+      "Identificar terminología técnica y extraer ideas principales en manuales de arquitectura.",
+    ],
+    matches: (doc: any) => {
+      const comp = (doc.competence || "").toLowerCase();
+      return comp === "reading" || comp === "lectura" || comp === "grammar";
+    },
+  },
+  {
+    id: "Listening",
+    name: "Comprensión Auditiva",
+    nameEn: "Listening Comprehension",
+    code: "CEFR-LSN",
+    icon: Headphones,
+    color: "#7c3aed",
+    badgeBg: "bg-purple-50 text-purple-700 border-purple-200",
+    badgeText: "text-purple-700",
+    borderClass: "border-purple-500",
+    weightPercentage: 25,
+    status: "Activa",
+    description: "Discriminación auditiva y comprensión de instrucciones operativas, audios de pronunciación nativa, daily meetings y diálogos laborales en entornos globales.",
+    evaluationMode: "Pistas de audio nativo con alta fidelidad en streaming, transcripción guiada y reactivos de escucha.",
+    levels: ["A1", "A2", "B1", "B2"],
+    learningOutcomes: [
+      "Comprender la idea general y detalles operacionales en conversaciones técnicas en inglés.",
+      "Identificar indicaciones habladas de clientes e instructores en ceremonias ágiles.",
+    ],
+    matches: (doc: any) => {
+      const comp = (doc.competence || "").toLowerCase();
+      return comp === "listening" || comp === "auditiva" || Boolean(doc.audio || doc.audioUrl);
+    },
+  },
+  {
+    id: "Writing",
+    name: "Expresión Escrita",
+    nameEn: "Written Production",
+    code: "CEFR-WRT",
+    icon: PenTool,
+    color: "#059669",
+    badgeBg: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    badgeText: "text-emerald-700",
+    borderClass: "border-emerald-500",
+    weightPercentage: 25,
+    status: "Activa",
+    description: "Redacción de reportes técnicos, correos institucionales, tickets de soporte, sintaxis gramatical formal y coherencia textual en inglés profesional.",
+    evaluationMode: "Producción de texto corto, respuestas abiertas técnicas, validación gramatical y criterios de coherencia.",
+    levels: ["A1", "A2", "B1", "B2"],
+    learningOutcomes: [
+      "Redactar mensajes, correos institucionales y reportes de incidentes en inglés técnico.",
+      "Estructurar oraciones con corrección sintáctica y vocabulario especializado en TI.",
+    ],
+    matches: (doc: any) => {
+      const comp = (doc.competence || "").toLowerCase();
+      return comp === "writing" || comp === "escritura" || comp === "redaccion";
+    },
+  },
+  {
+    id: "Speaking",
+    name: "Expresión Oral",
+    nameEn: "Spoken Production",
+    code: "CEFR-SPK",
+    icon: Mic,
+    color: "#d97706",
+    badgeBg: "bg-amber-50 text-amber-700 border-amber-200",
+    badgeText: "text-amber-700",
+    borderClass: "border-amber-500",
+    weightPercentage: 25,
+    status: "Activa",
+    description: "Producción fonética en tiempo real, pronunciación de léxico técnico, fluidez oral y reconocimiento de voz nativo en contexto laboral.",
+    evaluationMode: "Grabación en vivo con Web Speech API, evaluación de precisión fonética al 100% y comparación acústica.",
+    levels: ["A1", "A2", "B1", "B2"],
+    learningOutcomes: [
+      "Pronunciar términos técnicos y vocabulario de software con precisión fonética adecuada.",
+      "Participar oralmente en conversaciones profesionales y presentaciones breves de proyectos.",
+    ],
+    matches: (doc: any) => {
+      const comp = (doc.competence || "").toLowerCase();
+      return comp === "speaking" || comp === "oral" || comp === "pronunciacion";
+    },
+  },
+];
+
+export const SYSTEM_ASIGNATURAS = SYSTEM_COMPETENCIAS;
+
+// Helper para matching exacto / flexible de programas SENA
+export function matchesSelectedProgram(docProgram?: string, targetProgram?: string): boolean {
+  if (!targetProgram || targetProgram === "ALL") return true;
+  const dp = (docProgram || "").trim().toLowerCase();
+  const tp = targetProgram.trim().toLowerCase();
+
+  // Si el objetivo es ADSO (Análisis y Desarrollo de Software)
+  const isAdsoT = tp.includes("adso") || tp.includes("software");
+  const isAdsoD = dp.includes("adso") || dp.includes("software");
+  if (isAdsoT && isAdsoD) return true;
+
+  // Si el objetivo es Mecánica Industrial
+  const isMecT = tp.includes("mecanic") || tp.includes("mecánica");
+  const isMecD = dp.includes("mecanic") || dp.includes("mecánica");
+  if (isMecT && isMecD) return true;
+
+  // Si el objetivo es Producción Multimedia
+  const isMultiT = tp.includes("multi") || tp.includes("multimedia");
+  const isMultiD = dp.includes("multi") || dp.includes("multimedia");
+  if (isMultiT && isMultiD) return true;
+
+  const fichaTarget = tp.match(/\d{6,8}/);
+  const fichaDoc = dp.match(/\d{6,8}/);
+  if (fichaTarget && fichaDoc && fichaTarget[0] === fichaDoc[0]) {
+    return true;
+  }
+
+  // Fallback si no tiene programa explícito y el target es ADSO
+  if (!dp && isAdsoT) return true;
+
+  return dp === tp || dp.includes(tp) || tp.includes(dp);
+}
+
+
 // ─── Reproductores inline ─────────────────────────────────────────────────────
 function AudioPlayer({ src, name }: { src: string; name: string }) {
   const [playing, setPlaying] = useState(false);
@@ -116,26 +357,6 @@ function VideoPlayer({ src, name }: { src: string; name: string }) {
     </div>
   );
 }
-
-// ─── Funciones Auxiliares de Formato de Programa SENA ──────────────────────
-export function getProgramTitle(termProg?: string, selected?: string) {
-  const p = (termProg || selected || '').toLowerCase();
-  if (p.includes('mecanic') || p.includes('mecánica')) return 'Mecánica Industrial';
-  if (p.includes('multi') || p.includes('multimedia')) return 'Producción Multimedia';
-  return 'ADSO';
-};
-
-export function formatProgramName(programName?: string, selected?: string) {
-  const p = (programName || selected || '').toLowerCase();
-  if (p.includes('mecanic') || p.includes('mecánica')) return 'Mecánica Industrial';
-  if (p.includes('multi') || p.includes('multimedia')) return 'Producción Multimedia';
-  if (p.includes('adso') || p.includes('software')) return 'ADSO';
-  return programName || selected || 'Formación Técnica';
-};
-
-export function getProgramDisplayName(programName?: string) {
-  return getProgramTitle(programName);
-};
 
 // ─── VocabCard (Flashcard Encapsulada para Diccionario Técnico Multi-Programa) ────────
 function VocabCard({
@@ -584,225 +805,6 @@ export function AsignaturaCard({
 
 // Alias para compatibilidad de código existente
 const DocumentCard = VocabCard;
-
-export const SENA_OFFICIAL_PROGRAMS = [
-  "Análisis y Desarrollo de Software (ADSO)",
-  "Programación para Analítica de Datos",
-  "Mecánica Industrial",
-  "Redes y Telecomunicaciones",
-  "Producción Multimedia",
-  "Seguridad Informática",
-  "Automatización Industrial",
-  "Gestión Empresarial",
-  "Diseño Gráfico",
-];
-
-// ─── Tipos ───────────────────────────────────────────────────────────────────
-type TabType = "overview" | "tickets" | "users" | "documents" | "subjects" | "analytics";
-type ExtendedDocument = Document & {
-  objectUrl?: string;
-  category?: FileCategory;
-  definition?: string;
-  synonyms?: string;
-  level?: string;
-  competence?: string;
-  audioUrl?: string;
-  videoUrl?: string;
-  imageUrl?: string;
-};
-
-// ─── Etiquetas de rol para mostrar ───────────────────────────────────────────
-const ROLE_LABELS: Record<string, string> = {
-  superadmin: "SuperAdministrador",
-  admin: "Administrador",
-  teacher: "Instructor",
-  student: "Aprendiz",
-};
-
-const ROLE_COLORS: Record<string, string> = {
-  superadmin: "bg-purple-100 text-purple-700",
-  admin: "bg-destructive/10 text-destructive",
-  teacher: "bg-sena-blue/10 text-sena-blue",
-  student: "bg-sena-green/10 text-sena-green",
-};
-
-const ROLE_TO_BACKEND: Record<string, "ADMIN" | "APRENDIZ" | "INSTRUCTOR"> = {
-  admin: "ADMIN",
-  teacher: "INSTRUCTOR",
-  student: "APRENDIZ",
-};
-
-const PASS_THRESHOLD: Record<string, number> = {
-  A1: 60,
-  A2: 60,
-  B1: 65,
-  B2: 70,
-};
-
-const MONTH_LABELS = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
-
-function isPassingResult(result: api.ApiTestResult) {
-  return result.score >= (PASS_THRESHOLD[result.level] ?? 60);
-}
-
-function toValidDate(value?: string) {
-  const date = value ? new Date(value) : new Date();
-  return Number.isNaN(date.getTime()) ? new Date() : date;
-}
-
-// ─── Las 4 Competencias Lingüísticas Oficiales del Marco CEFR ────────────────
-export interface CEFRSkillDefinition {
-  id: "Reading" | "Listening" | "Writing" | "Speaking";
-  name: string;
-  nameEn: string;
-  code: string;
-  icon: any;
-  color: string;
-  badgeBg: string;
-  badgeText: string;
-  borderClass: string;
-  weightPercentage: number;
-  status: "Activa" | "Configurable";
-  description: string;
-  evaluationMode: string;
-  levels: string[];
-  learningOutcomes: string[];
-  matches: (doc: any) => boolean;
-}
-
-export const SYSTEM_COMPETENCIAS: CEFRSkillDefinition[] = [
-  {
-    id: "Reading",
-    name: "Comprensión Lectora",
-    nameEn: "Reading Comprehension",
-    code: "CEFR-RDG",
-    icon: BookOpen,
-    color: "#0284c7",
-    badgeBg: "bg-sky-50 text-sky-700 border-sky-200",
-    badgeText: "text-sky-700",
-    borderClass: "border-sky-500",
-    weightPercentage: 25,
-    status: "Activa",
-    description: "Comprensión e interpretación de especificaciones técnicas, requerimientos de software, arquitecturas, lectura crítica y léxico profesional en contexto.",
-    evaluationMode: "Preguntas de lectura contextualizada, análisis de requerimientos funcionales y selección múltiple objetiva.",
-    levels: ["A1", "A2", "B1", "B2"],
-    learningOutcomes: [
-      "Interpretar documentación y especificaciones técnicas en inglés según requerimientos.",
-      "Identificar terminología técnica y extraer ideas principales en manuales de arquitectura.",
-    ],
-    matches: (doc: any) => {
-      const comp = (doc.competence || "").toLowerCase();
-      return comp === "reading" || comp === "lectura" || comp === "grammar";
-    },
-  },
-  {
-    id: "Listening",
-    name: "Comprensión Auditiva",
-    nameEn: "Listening Comprehension",
-    code: "CEFR-LSN",
-    icon: Headphones,
-    color: "#7c3aed",
-    badgeBg: "bg-purple-50 text-purple-700 border-purple-200",
-    badgeText: "text-purple-700",
-    borderClass: "border-purple-500",
-    weightPercentage: 25,
-    status: "Activa",
-    description: "Discriminación auditiva y comprensión de instrucciones operativas, audios de pronunciación nativa, daily meetings y diálogos laborales en entornos globales.",
-    evaluationMode: "Pistas de audio nativo con alta fidelidad en streaming, transcripción guiada y reactivos de escucha.",
-    levels: ["A1", "A2", "B1", "B2"],
-    learningOutcomes: [
-      "Comprender la idea general y detalles operacionales en conversaciones técnicas en inglés.",
-      "Identificar indicaciones habladas de clientes e instructores en ceremonias ágiles.",
-    ],
-    matches: (doc: any) => {
-      const comp = (doc.competence || "").toLowerCase();
-      return comp === "listening" || comp === "auditiva" || Boolean(doc.audio || doc.audioUrl);
-    },
-  },
-  {
-    id: "Writing",
-    name: "Expresión Escrita",
-    nameEn: "Written Production",
-    code: "CEFR-WRT",
-    icon: PenTool,
-    color: "#059669",
-    badgeBg: "bg-emerald-50 text-emerald-700 border-emerald-200",
-    badgeText: "text-emerald-700",
-    borderClass: "border-emerald-500",
-    weightPercentage: 25,
-    status: "Activa",
-    description: "Redacción de reportes técnicos, correos institucionales, tickets de soporte, sintaxis gramatical formal y coherencia textual en inglés profesional.",
-    evaluationMode: "Producción de texto corto, respuestas abiertas técnicas, validación gramatical y criterios de coherencia.",
-    levels: ["A1", "A2", "B1", "B2"],
-    learningOutcomes: [
-      "Redactar mensajes, correos institucionales y reportes de incidentes en inglés técnico.",
-      "Estructurar oraciones con corrección sintáctica y vocabulario especializado en TI.",
-    ],
-    matches: (doc: any) => {
-      const comp = (doc.competence || "").toLowerCase();
-      return comp === "writing" || comp === "escritura" || comp === "redaccion";
-    },
-  },
-  {
-    id: "Speaking",
-    name: "Expresión Oral",
-    nameEn: "Spoken Production",
-    code: "CEFR-SPK",
-    icon: Mic,
-    color: "#d97706",
-    badgeBg: "bg-amber-50 text-amber-700 border-amber-200",
-    badgeText: "text-amber-700",
-    borderClass: "border-amber-500",
-    weightPercentage: 25,
-    status: "Activa",
-    description: "Producción fonética en tiempo real, pronunciación de léxico técnico, fluidez oral y reconocimiento de voz nativo en contexto laboral.",
-    evaluationMode: "Grabación en vivo con Web Speech API, evaluación de precisión fonética al 100% y comparación acústica.",
-    levels: ["A1", "A2", "B1", "B2"],
-    learningOutcomes: [
-      "Pronunciar términos técnicos y vocabulario de software con precisión fonética adecuada.",
-      "Participar oralmente en conversaciones profesionales y presentaciones breves de proyectos.",
-    ],
-    matches: (doc: any) => {
-      const comp = (doc.competence || "").toLowerCase();
-      return comp === "speaking" || comp === "oral" || comp === "pronunciacion";
-    },
-  },
-];
-
-export const SYSTEM_ASIGNATURAS = SYSTEM_COMPETENCIAS;
-
-// Helper para matching exacto / flexible de programas SENA
-export function matchesSelectedProgram(docProgram?: string, targetProgram?: string): boolean {
-  if (!targetProgram || targetProgram === "ALL") return true;
-  const dp = (docProgram || "").trim().toLowerCase();
-  const tp = targetProgram.trim().toLowerCase();
-
-  // Si el objetivo es ADSO (Análisis y Desarrollo de Software)
-  const isAdsoT = tp.includes("adso") || tp.includes("software");
-  const isAdsoD = dp.includes("adso") || dp.includes("software");
-  if (isAdsoT && isAdsoD) return true;
-
-  // Si el objetivo es Mecánica Industrial
-  const isMecT = tp.includes("mecanic") || tp.includes("mecánica");
-  const isMecD = dp.includes("mecanic") || dp.includes("mecánica");
-  if (isMecT && isMecD) return true;
-
-  // Si el objetivo es Producción Multimedia
-  const isMultiT = tp.includes("multi") || tp.includes("multimedia");
-  const isMultiD = dp.includes("multi") || dp.includes("multimedia");
-  if (isMultiT && isMultiD) return true;
-
-  const fichaTarget = tp.match(/\d{6,8}/);
-  const fichaDoc = dp.match(/\d{6,8}/);
-  if (fichaTarget && fichaDoc && fichaTarget[0] === fichaDoc[0]) {
-    return true;
-  }
-
-  // Fallback si no tiene programa explícito y el target es ADSO
-  if (!dp && isAdsoT) return true;
-
-  return dp === tp || dp.includes(tp) || tp.includes(dp);
-}
 
 // ════════════════════════════════════════════════════════════════════════════
 // ─── PermissionsEditor ───────────────────────────────────────────────────────
