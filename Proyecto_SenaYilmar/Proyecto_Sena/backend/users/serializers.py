@@ -120,13 +120,13 @@ class DigitalDictionarySerializer(serializers.ModelSerializer):
 
     def get_program(self, obj):
         p = (getattr(obj, 'program', '') or (obj.subject.description if getattr(obj, 'subject', None) else '') or (obj.subject.subject_id if getattr(obj, 'subject', None) else '')).lower()
-        if 'mecanic' in p or 'mecánica' in p:
+        if 'mecanic' in p or 'mecánica' in p or '3520681' in p:
             return 'Mecánica Industrial'
-        if 'multi' in p:
+        if 'multi' in p or '2554901' in p:
             return 'Producción Multimedia'
-        if 'adso' in p or 'software' in p:
-            return 'ADSO'
-        return getattr(obj, 'program', '') or 'General' 
+        if 'adso' in p or 'software' in p or '2670142' in p:
+            return 'Análisis y Desarrollo de Software'
+        return (getattr(obj, 'program', '') or '').strip() or 'Formación Técnica'
     
     class Meta:
         model = DigitalDictionary
