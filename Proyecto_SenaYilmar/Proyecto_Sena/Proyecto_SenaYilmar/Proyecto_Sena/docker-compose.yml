@@ -16,11 +16,11 @@ services:
     volumes:
       - worklex_data:/var/lib/postgresql/data
       - ./postgres/init:/docker-entrypoint-initdb.d:ro
-      - ./postgres/conf/postgresql.conf:/etc/postgresql/postgresql.conf:ro
-      - ./postgres/conf/custom.conf:/etc/postgresql/custom.conf:ro
-    command: >
-      postgres
-      -c config_file=/etc/postgresql/postgresql.conf
+      # - ./postgres/conf/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+      # - ./postgres/conf/custom.conf:/etc/postgresql/custom.conf:ro
+    # command: >
+    #   postgres
+    #   -c config_file=/etc/postgresql/postgresql.conf
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-postgres}"]
       interval: 10s
