@@ -171,6 +171,12 @@ export function NotFoundPage() {
       {/* Footer discreto */}
       <footer className="w-full border-t border-slate-200/80 py-4 text-center text-xs text-muted-foreground bg-white/50">
         <p>Servicio Nacional de Aprendizaje SENA • Worklex Plataforma de Bilingüismo</p>
+      
+        <div className="mt-4 pt-3 border-t border-slate-200/60 text-center">
+          <p className="text-xs text-slate-400 tracking-wide">
+            Desarrollado por: Yilmar Mogollón · Andrés Salazar · Juan David Hormaza · Jhonny Alexander Leiton · Pablo Sebastián Benavides
+          </p>
+        </div>
       </footer>
     </div>
   );

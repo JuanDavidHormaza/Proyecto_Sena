@@ -34,7 +34,7 @@ export default defineConfig(({ mode }) => {
       strictPort: true,
       allowedHosts: true,
       hmr: {
-        host: 'worklexsena.shop',
+        host: 'worklex.cloudsenactpi.net',
         clientPort: 443,
         protocol: 'wss',
       },

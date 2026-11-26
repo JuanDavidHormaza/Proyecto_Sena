@@ -19,5 +19,6 @@ COPY . .
 RUN chmod +x /app/wait-for-db.sh && \
     chmod +x /app/entrypoint.sh
 
+RUN pip install --no-cache-dir Pillow
 ENTRYPOINT ["/app/entrypoint.sh"]
 CMD ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "2", "--threads", "2", "--timeout", "120"]

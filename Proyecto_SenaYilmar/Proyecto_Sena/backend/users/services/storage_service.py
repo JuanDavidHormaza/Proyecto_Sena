@@ -78,11 +78,11 @@ class StorageService:
         raw_endpoint = str(
             getattr(settings, 'MINIO_ENDPOINT', '') or
             os.getenv('MINIO_ENDPOINT', '') or
-            'http://minio:9000'
+            'http://worklex_minio:9000'
         ).strip().strip('\'"')
         raw_endpoint = "".join(raw_endpoint.split())
         if not raw_endpoint:
-            raw_endpoint = 'http://minio:9000'
+            raw_endpoint = 'http://worklex_minio:9000'
 
         use_ssl = getattr(settings, 'MINIO_USE_SSL', False)
 

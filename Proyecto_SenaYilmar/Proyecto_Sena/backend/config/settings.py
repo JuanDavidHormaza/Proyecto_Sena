@@ -259,7 +259,7 @@ ELEVENLABS_VOICE_ID = os.getenv('ELEVENLABS_VOICE_ID', '21m00Tcm4TlvDq8ikWAM')
 
 # ─── Resend API / Email Settings (HTTPS Puerto 443 - Inmune a bloqueos SMTP) ──
 RESEND_API_KEY = os.getenv('RESEND_API_KEY', '')
-RESEND_FROM_EMAIL = os.getenv('RESEND_FROM_EMAIL', 'WorkLex SENA <registro@worklexsena.shop>')
+RESEND_FROM_EMAIL = os.getenv('RESEND_FROM_EMAIL', 'WorkLex SENA <registro@worklex.cloudsenactpi.net>')
 DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', RESEND_FROM_EMAIL)
 DEV_RETURN_OTP = os.getenv('DEV_RETURN_OTP', 'false').lower() in ('1', 'true', 'yes')
 

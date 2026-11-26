@@ -49,6 +49,17 @@ import {
 } from "../utils/validation";
 import { FieldError } from "../components/FieldError";
 
+
+const WORKLEX_RANDOM_SAMPLES = [
+  { doc: '1061784920', firstName: 'Carlos Andrés', lastName: 'Gómez Rodríguez', email: 'carlos.gomez@correo.com', phone: '310 458 9210' },
+  { doc: '1002948173', firstName: 'María Fernanda', lastName: 'López Martínez', email: 'maria.lopez@correo.com', phone: '315 892 3401' },
+  { doc: '1085329410', firstName: 'Andrs Felipe', lastName: 'Ramírez Castro', email: 'andres.ramirez@correo.com', phone: '320 671 8845' },
+  { doc: '1053819204', firstName: 'Laura Sofía', lastName: 'Torres Vargas', email: 'laura.torres@correo.com', phone: '301 549 7623' },
+  { doc: '1094827165', firstName: 'Valentina', lastName: 'Rojas Herrera', email: 'valentina.rojas@correo.com', phone: '312 904 1187' },
+  { doc: '1037641928', firstName: 'Santiago', lastName: 'Morales Díaz', email: 'santiago.morales@correo.com', phone: '318 734 5092' },
+];
+const _worklexSample = WORKLEX_RANDOM_SAMPLES[Math.floor(Math.random() * WORKLEX_RANDOM_SAMPLES.length)];
+
 type Step = 1 | 2 | 3;
 
 const documentTypes = [
@@ -874,8 +885,7 @@ export function RegisterPage() {
                       <CreditCard className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" strokeWidth={1.8} />
                       <input
                         type="text"
-                        placeholder="1020304050"
-                        required
+                        placeholder={_worklexSample.doc}required
                         value={formData.docNum}
                         onChange={(e) => handleDocNumChange(e.target.value)}
                         onBlur={handleDocNumBlur}
@@ -948,8 +958,7 @@ export function RegisterPage() {
                       <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" strokeWidth={1.8} />
                       <input
                         type="text"
-                        placeholder="Juan David"
-                        required
+                        placeholder={_worklexSample.firstName}required
                         maxLength={45}
                         value={formData.firstName}
                         onChange={(e) => handleFirstNameChange(e.target.value)}
@@ -971,8 +980,7 @@ export function RegisterPage() {
                       <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" strokeWidth={1.8} />
                       <input
                         type="text"
-                        placeholder="Hormaza Miranda"
-                        required
+                        placeholder={_worklexSample.lastName}required
                         maxLength={45}
                         value={formData.lastName}
                         onChange={(e) => handleLastNameChange(e.target.value)}
@@ -996,8 +1004,7 @@ export function RegisterPage() {
                     <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" strokeWidth={1.8} />
                     <input
                       type="email"
-                      placeholder="tu@correo.com"
-                      required
+                      placeholder={_worklexSample.email}required
                       autoComplete="email"
                       value={formData.email}
                       onChange={(e) => handleEmailChange(e.target.value)}
@@ -1059,8 +1066,7 @@ export function RegisterPage() {
                       <input
                         type="tel"
                         inputMode="numeric"
-                        placeholder="300 123 4567"
-                        required
+                        placeholder={_worklexSample.phone}required
                         value={formData.phoneNum}
                         onChange={(e) => handlePhoneChange(e.target.value)}
                         onBlur={handlePhoneBlur}

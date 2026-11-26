@@ -25,6 +25,17 @@ import { useToast } from "../components/Toast";
 import { validateEmail } from "../utils/validation";
 import { BrandLogo } from "../components/BrandLogo";
 
+
+const WORKLEX_RANDOM_SAMPLES = [
+  { doc: '1061784920', firstName: 'Carlos Andrés', lastName: 'Gómez Rodríguez', email: 'carlos.gomez@correo.com', phone: '310 458 9210' },
+  { doc: '1002948173', firstName: 'María Fernanda', lastName: 'López Martínez', email: 'maria.lopez@correo.com', phone: '315 892 3401' },
+  { doc: '1085329410', firstName: 'Andrs Felipe', lastName: 'Ramírez Castro', email: 'andres.ramirez@correo.com', phone: '320 671 8845' },
+  { doc: '1053819204', firstName: 'Laura Sofía', lastName: 'Torres Vargas', email: 'laura.torres@correo.com', phone: '301 549 7623' },
+  { doc: '1094827165', firstName: 'Valentina', lastName: 'Rojas Herrera', email: 'valentina.rojas@correo.com', phone: '312 904 1187' },
+  { doc: '1037641928', firstName: 'Santiago', lastName: 'Morales Díaz', email: 'santiago.morales@correo.com', phone: '318 734 5092' },
+];
+const _worklexSample = WORKLEX_RANDOM_SAMPLES[Math.floor(Math.random() * WORKLEX_RANDOM_SAMPLES.length)];
+
 export function ResetPasswordPage() {
   const navigate = useNavigate();
   const toast = useToast();
@@ -381,8 +392,7 @@ export function ResetPasswordPage() {
                           setEmail(e.target.value);
                           setError("");
                         }}
-                        placeholder="tu@correo.com"
-                        className="h-10 text-sm w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md pl-9 pr-3 py-2 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#39A900] focus:border-transparent transition-all shadow-sm"
+                        placeholder={_worklexSample.email}className="h-10 text-sm w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md pl-9 pr-3 py-2 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#39A900] focus:border-transparent transition-all shadow-sm"
                       />
                     </div>
                   </div>

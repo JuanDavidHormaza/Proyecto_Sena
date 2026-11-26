@@ -1,163 +1,137 @@
 """
-EmailService - Servicio de despacho de correo para WorkLex SENA vía Resend HTTPS API (Puerto 443).
-
-MIGRACIÓN TOTAL DE ENVÍO DE OTP A RESEND API (HTTPS):
-Resuelve el bloqueo de puertos SMTP tradicionales (25, 465, 587) impuesto por políticas de red del VPS (DigitalOcean / Clouding):
-1. Despacho directo vía API REST HTTPS (https://api.resend.com/emails) sobre puerto 443 estándar.
-2. Cero dependencia de sockets SMTP directos para prevenir fallos o cuelgues por timeout en workers de Gunicorn.
-3. Soporte para variables oficiales RESEND_API_KEY y RESEND_FROM_EMAIL (con fallback seguro a onboarding@resend.dev).
-4. Tolerancia total ante fallos de red con logging detallado y fallback en consola para desarrollo y soporte.
+EmailService - Servicio de despacho de correo multidominio para WorkLex SENA.
+Intenta primero vía Resend HTTPS API (443) y ante límite sandbox (403) despacha automáticamente
+vía Brevo SMTP TLS (puerto 2525).
 """
 
 import os
-import requests
+import smtplib
 import logging
 import threading
+import requests
+import socket
+try:
+    import urllib3.util.connection as _urllib3_cn
+    _urllib3_cn.allowed_gai_family = lambda: socket.AF_INET
+except Exception:
+    pass
+
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
 from django.conf import settings
 
 logger = logging.getLogger(__name__)
 
-# Intentar importar el SDK oficial de Resend si está disponible en el entorno
-try:
-    import resend
-    RESEND_SDK_AVAILABLE = True
-except ImportError:
-    RESEND_SDK_AVAILABLE = False
+
+def _send_via_brevo_smtp(recipients: list[str], subject: str, text_body: str, html_body: str = None) -> bool:
+    smtp_host = (os.getenv("EMAIL_HOST") or getattr(settings, "EMAIL_HOST", "smtp-relay.brevo.com")).strip()
+    smtp_port = int(str(os.getenv("EMAIL_PORT") or getattr(settings, "EMAIL_PORT", 2525)).strip() or "2525")
+    smtp_user = (os.getenv("EMAIL_HOST_USER") or getattr(settings, "EMAIL_HOST_USER", "c04ee6001@smtp-brevo.com")).strip()
+    smtp_pass = (os.getenv("EMAIL_HOST_PASSWORD") or getattr(settings, "EMAIL_HOST_PASSWORD", "")).strip()
+    from_header = (os.getenv("DEFAULT_FROM_EMAIL") or getattr(settings, "DEFAULT_FROM_EMAIL", "WorkLex SENA <sworklex@gmail.com>")).strip()
+
+    if not smtp_pass:
+        logger.warning("EMAIL_HOST_PASSWORD no configurada para respaldo Brevo SMTP.")
+        return False
+
+    try:
+        msg = MIMEMultipart("alternative")
+        msg["Subject"] = subject
+        msg["From"] = from_header
+        msg["To"] = ", ".join(recipients)
+        msg["Reply-To"] = "sworklex@gmail.com"
+
+        if text_body:
+            msg.attach(MIMEText(text_body, "plain", "utf-8"))
+        if html_body:
+            msg.attach(MIMEText(html_body, "html", "utf-8"))
+
+        with smtplib.SMTP(smtp_host, smtp_port, timeout=12) as server:
+            server.ehlo()
+            server.starttls()
+            server.ehlo()
+            server.login(smtp_user, smtp_pass)
+            server.sendmail("sworklex@gmail.com", recipients, msg.as_string())
+
+        logger.info("Correo enviado exitosamente a %s vía Brevo SMTP (%s:%s)", recipients, smtp_host, smtp_port)
+        return True
+    except Exception as exc:
+        logger.error("Error enviando vía Brevo SMTP a %s: %s", recipients, exc)
+        return False
+
+
+def _send_unified(recipients: list[str], subject: str, text_body: str, html_body: str = None) -> bool:
+    api_key = (os.getenv("RESEND_API_KEY") or getattr(settings, "RESEND_API_KEY", "") or "").strip()
+    from_email = (
+        os.getenv("RESEND_FROM_EMAIL", "").strip()
+        or getattr(settings, "RESEND_FROM_EMAIL", "").strip()
+        or "onboarding@resend.dev"
+    )
+
+    # 1. Intento vía Resend HTTPS API
+    if api_key:
+        payload = {
+            "from": from_email,
+            "to": recipients,
+            "subject": subject,
+            "text": text_body or subject,
+        }
+        if html_body:
+            payload["html"] = html_body
+
+        headers = {
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        }
+
+        try:
+            response = requests.post("https://api.resend.com/emails", json=payload, headers=headers, timeout=10)
+            if response.status_code in (200, 201):
+                logger.info("Correo enviado exitosamente a %s vía Resend", recipients)
+                return True
+            logger.warning("Resend devolvió (%s), activando respaldo Brevo SMTP...", response.status_code)
+        except Exception as exc:
+            logger.warning("Excepción conectando a Resend (%s), activando respaldo Brevo SMTP...", exc)
+
+    # 2. Respaldo automático multidominio vía Brevo SMTP (puerto 2525)
+    return _send_via_brevo_smtp(recipients, subject, text_body, html_body)
 
 
 def send_otp_email(recipient_email: str, otp_code: str) -> bool:
     """
-    Envía el código de verificación OTP mediante la API REST HTTPS de Resend (puerto 443).
-    Bypasses blocked SMTP ports (465/587) on VPS servers.
-
-    Args:
-        recipient_email (str): Correo destinatario.
-        otp_code (str): Código numérico de verificación de 6 dígitos.
-
-    Returns:
-        bool: True si el correo fue despachado exitosamente por Resend, False en caso contrario.
+    Envía el cdddigo de verificación OTP (Resend con respaldo automático Brevo SMTP).
     """
-    api_key = os.getenv("RESEND_API_KEY")
-    if not api_key and settings is not None:
-        api_key = getattr(settings, "RESEND_API_KEY", None)
-
-    from_email = (
-        os.getenv("RESEND_FROM_EMAIL", "").strip() or
-        getattr(settings, "RESEND_FROM_EMAIL", "").strip() or
-        "onboarding@resend.dev"
+    subject = "Cdddigo de Verificación - WorkLex SENA"
+    html_body = build_institutional_email_html(
+        title=subject,
+        headline="Verificación de Seguridad",
+        message="Usa el siguiente código de verificación de 6 dígitos para continuar en la plataforma:",
+        otp_code=otp_code,
+    )
+    text_body = (
+        f"WorkLex SENA\n\n"
+        f"Tu código de verificación es: {otp_code}\n\n"
+        f"Este código es válido por 10 minutos. Si no lo solicitaste, puedes ignorar este mensaje."
     )
 
-    if not api_key:
-        logger.error("RESEND_API_KEY no configurada. Imprimiendo OTP en logs: %s", otp_code)
-        print(f"\n======================================================================\n"
-              f" [WORKLEX SENA - OTP CONSOLE FALLBACK]\n"
-              f" Destinatario : {recipient_email}\n"
-              f" Código OTP    : {otp_code}\n"
-              f" Motivo        : RESEND_API_KEY no configurada en variables de entorno\n"
-              f" Solución      : Configura RESEND_API_KEY=re_... en tu archivo .env\n"
-              f"======================================================================\n")
-        return False
+    if _send_unified([recipient_email], subject, text_body, html_body):
+        return True
 
-    api_key = api_key.strip()
-
-    payload = {
-        "from": from_email,
-        "to": [recipient_email],
-        "subject": "Código de Verificación - WorkLex SENA",
-        "html": f"""
-        <div style="font-family: sans-serif; max-width: 500px; margin: auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 8px; rounded: 8px;">
-            <h2 style="color: #39A900; margin-bottom: 8px;">WorkLex SENA</h2>
-            <p style="font-size: 15px; color: #334155;">Usa el siguiente código de verificación para continuar:</p>
-            <div style="background-color: #f1f5f9; padding: 14px; text-align: center; font-size: 24px; font-weight: bold; letter-spacing: 4px; color: #0f172a; margin: 20px 0;">
-                {otp_code}
-            </div>
-            <p style="font-size: 12px; color: #64748b;">Este código es válido por 10 minutos. Si no lo solicitaste, puedes ignorar este mensaje.</p>
-        </div>
-        """,
-        "text": f"WorkLex SENA\n\nTu código de verificación es: {otp_code}\n\nEste código es válido por 10 minutos. Si no lo solicitaste, puedes ignorar este mensaje."
-    }
-
-    headers = {
-        "Authorization": f"Bearer {api_key}",
-        "Content-Type": "application/json"
-    }
-
-    try:
-        response = requests.post("https://api.resend.com/emails", json=payload, headers=headers, timeout=10)
-        if response.status_code in (200, 201):
-            logger.info("Correo OTP enviado exitosamente a %s vía Resend", recipient_email)
-            return True
-        else:
-            logger.error("Error al enviar con Resend (%s): %s", response.status_code, response.text)
-            print(f"[WORKLEX SENA OTP FALLBACK] Código OTP para {recipient_email}: {otp_code}")
-            return False
-    except Exception as exc:
-        logger.exception("Excepción conectando a la API de Resend: %s", exc)
-        print(f"[WORKLEX SENA OTP FALLBACK] Código OTP para {recipient_email}: {otp_code}")
-        return False
+    print(f"[WORKLEX SENA OTP FALLBACK] Código OTP para {recipient_email}: {otp_code}")
+    return False
 
 
 def send_transactional_email(
     recipient_email: str,
     subject: str,
     message: str,
-    html_message: str = None
+    html_message: str = None,
 ) -> bool:
     """
-    Envía un correo transaccional general vía API HTTPS de Resend (puerto 443).
-    Sustituye completamente send_mail de Django para evitar dependencias de puertos SMTP bloqueados.
-
-    Args:
-        recipient_email (str | list[str]): Correo o lista de correos destinatarios.
-        subject (str): Asunto del correo.
-        message (str): Mensaje en texto plano.
-        html_message (str, optional): Mensaje con formato HTML.
-
-    Returns:
-        bool: True si el correo fue aceptado por Resend, False en caso contrario.
+    Envía un correo transaccional general.
     """
-    api_key = os.getenv("RESEND_API_KEY")
-    if not api_key and settings is not None:
-        api_key = getattr(settings, "RESEND_API_KEY", None)
-
-    from_email = (
-        os.getenv("RESEND_FROM_EMAIL", "").strip() or
-        getattr(settings, "RESEND_FROM_EMAIL", "").strip() or
-        "onboarding@resend.dev"
-    )
-
-    if not api_key:
-        logger.warning("RESEND_API_KEY no configurada. Omitiendo despacho transaccional a %s", recipient_email)
-        return False
-
-    api_key = api_key.strip()
     recipients = [recipient_email] if isinstance(recipient_email, str) else list(recipient_email)
-
-    payload = {
-        "from": from_email,
-        "to": recipients,
-        "subject": subject,
-        "text": message,
-    }
-    if html_message:
-        payload["html"] = html_message
-
-    headers = {
-        "Authorization": f"Bearer {api_key}",
-        "Content-Type": "application/json"
-    }
-
-    try:
-        response = requests.post("https://api.resend.com/emails", json=payload, headers=headers, timeout=10)
-        if response.status_code in (200, 201):
-            logger.info("Correo transaccional enviado exitosamente a %s vía Resend", recipients)
-            return True
-        else:
-            logger.error("Error al enviar correo transaccional con Resend (%s): %s", response.status_code, response.text)
-            return False
-    except Exception as exc:
-        logger.exception("Excepción conectando a la API de Resend para correo transaccional: %s", exc)
-        return False
+    return _send_unified(recipients, subject, message, html_message)
 
 
 def send_otp_email_async(
@@ -165,48 +139,61 @@ def send_otp_email_async(
     code: str,
     reason: str = "verificación de acceso",
     is_registration: bool = False,
-    first_name: str = "Usuario"
+    first_name: str = "Usuario",
 ) -> None:
     """
-    Despacha el correo de verificación OTP de manera ASÍNCRONA y NO BLOQUEANTE vía Resend HTTPS (puerto 443).
-    Garantiza que la respuesta HTTP hacia el frontend se retorne en < 50ms sin colgar
-    los workers de Gunicorn por bloqueos en la red.
+    Despacha el correo de verificación OTP de manera asíncrona y no bloqueante.
     """
-    t = threading.Thread(
-        target=send_otp_email,
-        args=(email, code),
-        daemon=True
+    subject = "Activa tu Cuenta - WorkLex SENA" if is_registration else "Código de Verificación - WorkLex SENA"
+    headline = f"Hola {first_name}, confirma tu registro" if is_registration else f"Hola {first_name}, verifica tu acceso"
+    msg_text = (
+        f"Hemos recibido una solicitud de {reason} en WorkLex SENA. "
+        f"Ingresa el siguiente código de seguridad para completar el proceso:"
     )
+    html_body = build_institutional_email_html(
+        title=subject,
+        headline=headline,
+        message=msg_text,
+        otp_code=code,
+    )
+    plain_text = f"WorkLex SENA\n\nHola {first_name}, tu código de verificación es: {code}\n\nVálido por 10 minutos."
+
+    def _worker():
+        if not _send_unified([email], subject, plain_text, html_body):
+            print(f"[WORKLEX SENA OTP FALLBACK] Cdddigo OTP para {email}: {code}")
+
+    t = threading.Thread(target=_worker, daemon=True)
     t.start()
 
 
 def send_plain_verification_email(
     user_email: str,
     codigo_verificacion: str,
-    first_name: str = "Usuario"
+    first_name: str = "Usuario",
 ) -> bool:
     """
-    Envío de verificación en texto plano mediante Resend HTTPS API (puerto 443).
+    Envío de verificación mediante el servicio unificado.
     """
     return send_otp_email(recipient_email=user_email, otp_code=codigo_verificacion)
 
 
 def _send_otp_task(email: str, code: str, subject: str, plain_msg: str, html_msg: str, reason: str = ""):
     """
-    Alias de compatibilidad interna que despacha el OTP mediante Resend HTTPS API (puerto 443).
+    Alias de compatibilidad interna.
     """
-    send_otp_email(recipient_email=email, otp_code=code)
+    if not _send_unified([email], subject, plain_msg, html_msg):
+        print(f"[WORKLEX SENA OTP FALLBACK] Código OTP para {email}: {code}")
 
 
 def _send_via_resend(email: str, subject: str, plain_msg: str, html_msg: str, api_key: str) -> bool:
     """
-    Alias de compatibilidad para envío directo vía Resend HTTPS API.
+    Alias de compatibilidad para envío directo.
     """
     return send_transactional_email(
         recipient_email=email,
         subject=subject,
         message=plain_msg,
-        html_message=html_msg if html_msg != plain_msg else None
+        html_message=html_msg if html_msg != plain_msg else None,
     )
 
 
@@ -215,11 +202,10 @@ def build_institutional_email_html(
     headline: str,
     message: str,
     otp_code: str = None,
-    warning: str = None
+    warning: str = None,
 ) -> str:
     """
-    Construye una plantilla de correo electrónico HTML institucional SENA / WorkLex
-    con paleta oficial (Verde #39A900, Azul Marino #00324D) y diseño responsive.
+    Construye una plantilla de correo electrónico HTML institucional SENA / WorkLex.
     """
     otp_block = ""
     if otp_code:
@@ -259,7 +245,6 @@ def build_institutional_email_html(
     <tr>
       <td align="center">
         <table role="presentation" width="100%" style="max-width: 580px; background-color: #ffffff; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 16px rgba(0,0,0,0.06); border: 1px solid #e2e8f0;" cellspacing="0" cellpadding="0">
-          <!-- Encabezado Institucional -->
           <tr>
             <td style="background-color: #00324D; padding: 24px 30px; text-align: left; border-bottom: 4px solid #39A900;">
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
@@ -274,7 +259,6 @@ def build_institutional_email_html(
               </table>
             </td>
           </tr>
-          <!-- Contenido Principal -->
           <tr>
             <td style="padding: 32px 30px 24px 30px;">
               <h1 style="margin: 0 0 12px 0; font-size: 20px; font-weight: 700; color: #00324D; line-height: 1.3;">{headline}</h1>
@@ -283,7 +267,6 @@ def build_institutional_email_html(
               {warning_block}
             </td>
           </tr>
-          <!-- Pie de Página Institucional -->
           <tr>
             <td style="background-color: #f8fafc; padding: 20px 30px; border-top: 1px solid #e2e8f0; text-align: center;">
               <p style="margin: 0 0 4px 0; font-size: 11px; font-weight: 600; color: #64748b;">Servicio Nacional de Aprendizaje SENA — Colombia</p>

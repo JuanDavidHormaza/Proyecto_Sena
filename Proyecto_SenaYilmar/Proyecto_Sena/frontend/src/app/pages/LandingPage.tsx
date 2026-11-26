@@ -144,7 +144,7 @@ export function LandingPage() {
               <div className="flex flex-col sm:flex-row gap-3.5 w-full sm:w-auto">
                 <button
                   type="button"
-                  onClick={handleStartExamCTA}
+                  onClick={() => navigate('/register')}
                   className="w-full sm:w-auto h-12 px-6 sm:px-8 bg-[#39A900] hover:bg-[#2e8600] text-white rounded-xl text-base font-bold transition-all shadow-md hover:shadow-lg hover:shadow-[#39A900]/25 flex items-center justify-center cursor-pointer active:scale-98"
                 >
                   <IconPlayerPlay size={20} stroke={2} className="mr-2" />
@@ -420,6 +420,12 @@ export function LandingPage() {
               <p className="text-xs text-slate-400 dark:text-slate-500">© 2026 WorkLex</p>
             </div>
           </div>
+        </div>
+      
+        <div className="mt-4 pt-3 border-t border-slate-200/60 text-center">
+          <p className="text-xs text-slate-400 tracking-wide">
+            Desarrollado por: Yilmar Mogollón · Andrés Salazar · Juan David Hormaza · Jhonny Alexander Leiton · Pablo Sebastián Benavides
+          </p>
         </div>
       </footer>
     </div>

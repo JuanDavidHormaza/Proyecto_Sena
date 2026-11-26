@@ -38,6 +38,8 @@ services:
 
   # ── 2. Almacenamiento de Objetos S3 MinIO ───────────────────────────────────
   worklex_minio:
+    hostname: minio
+    command: ["moto_server", "-H", "0.0.0.0", "-p", "9000"]
     build:
       context: ./minio-local
       dockerfile: Dockerfile
@@ -93,7 +95,7 @@ services:
       /bin/sh -c "
       echo 'Esperando que MinIO arranque...';
       sleep 2;
-      mc alias set localminio http://minio:9000 $${MINIO_ROOT_USER:-admin} $${MINIO_ROOT_PASSWORD:-Admin123*};
+      mc alias set localminio http://worklex_minio:9000 $${MINIO_ROOT_USER:-admin} $${MINIO_ROOT_PASSWORD:-Admin123*};
 
       echo 'Creando buckets requeridos...';
       mc mb --ignore-existing localminio/dictionary-audios;
@@ -127,7 +129,7 @@ services:
     ports:
       - "8000:8000"
     volumes:
-      - ./backend:/app
+      - /home/worklex/Proyecto_Sena/Proyecto_SenaYilmar/Proyecto_Sena/backend:/app
       - worklex_staticfiles:/app/staticfiles
     working_dir: /app
     depends_on:
@@ -180,7 +182,7 @@ services:
       - BACKEND_URL=http://worklex_backend:8000
       - NODE_OPTIONS=--max-old-space-size=4096
     volumes:
-      - ./frontend:/app
+      - /home/worklex/Proyecto_Sena/Proyecto_SenaYilmar/Proyecto_Sena/frontend:/app
       - frontend_node_modules:/app/node_modules
     working_dir: /app
     command: npm run dev -- --host 0.0.0.0
@@ -194,6 +196,7 @@ services:
 
   # ── 6. Reverse Proxy + WAF (ModSecurity OWASP Core Rule Set + Nginx) ────────
   worklex_proxy:
+    entrypoint: ["nginx", "-g", "daemon off;"]
     image: owasp/modsecurity-crs:nginx
     container_name: worklex_proxy
     restart: unless-stopped
@@ -205,7 +208,7 @@ services:
       - worklex_frontend
       - worklex_minio
     volumes:
-      - ./proxy/nginx.conf:/etc/nginx/templates/nginx.conf.template:ro
+      - ./proxy/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./proxy/conf.d/worklex.conf:/etc/nginx/templates/conf.d/default.conf.template:ro
       - ./proxy/modsecurity/modsecurity-override.conf:/etc/nginx/templates/modsecurity.d/modsecurity-override.conf.template:ro
       - ./proxy/modsecurity/setup.conf:/etc/nginx/templates/modsecurity.d/setup.conf.template:ro
