@@ -961,15 +961,6 @@ export function AdminDashboard({ initialTab }: AdminDashboardProps = {}) {
   const [programVideos, setProgramVideos] = useState<api.ProgramVideo[]>([]);
   const [selectedLightboxDoc, setSelectedLightboxDoc] = useState<LightboxDocItem | null>(null);
 
-  useEffect(() => {
-    if (showDictionaryExplorerModal) {
-      api.getProgramVideos(selectedAdminProgram).then((vids) => {
-        if (vids && vids.length > 0) {
-          setProgramVideos(vids);
-        }
-      });
-    }
-  }, [showDictionaryExplorerModal, selectedAdminProgram]);
 
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
@@ -1011,6 +1002,15 @@ export function AdminDashboard({ initialTab }: AdminDashboardProps = {}) {
   });
 
   const [selectedAdminProgram, setSelectedAdminProgram] = useState<string>("ADSO");
+  useEffect(() => {
+    if (showDictionaryExplorerModal) {
+      api.getProgramVideos(selectedAdminProgram).then((vids) => {
+        if (vids && vids.length > 0) {
+          setProgramVideos(vids);
+        }
+      });
+    }
+  }, [showDictionaryExplorerModal, selectedAdminProgram]);
 
   const resetUploadForm = () => {
     setUploadForm({
