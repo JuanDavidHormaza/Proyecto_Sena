@@ -34,12 +34,12 @@ print(f"Conectando a base de datos PostgreSQL: {DB_HOST}:{DB_PORT} (DB: {DB_NAME
 
 # Motor SMTP de Gmail y Despacho de Correo
 EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
-EMAIL_HOST = os.environ.get('EMAIL_HOST', 'smtp.gmail.com')
-EMAIL_PORT = int(os.environ.get('EMAIL_PORT', 587))
+EMAIL_HOST = os.environ.get('EMAIL_HOST', 'smtp-relay.brevo.com')
+EMAIL_PORT = int(os.environ.get('EMAIL_PORT', 2525))
 EMAIL_USE_TLS = True
-EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', 'yilmarmogollon@gmail.com')
+EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', 'sworklex@gmail.com')
 EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
-DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', f'WorkLex SENA <{EMAIL_HOST_USER}>')
+DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'WorkLex SENA <sworklex@gmail.com>')
 EMAIL_TIMEOUT = 10
 DEFAULT_REPLY_TO_EMAIL = os.environ.get('DEFAULT_REPLY_TO_EMAIL', 'sworklex@gmail.com')
 

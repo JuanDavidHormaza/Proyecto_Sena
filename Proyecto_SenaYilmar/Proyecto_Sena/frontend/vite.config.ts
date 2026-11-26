@@ -16,8 +16,13 @@ export default defineConfig(({ mode }) => {
         output: {
           manualChunks(id) {
             if (id.includes('node_modules')) {
-              if (id.includes('@tabler/icons-react')) return 'tabler-icons';
-              return 'vendor';
+              if (
+                id.includes('node_modules/react/') ||
+                id.includes('node_modules/react-dom/') ||
+                id.includes('node_modules/react-router-dom/')
+              ) {
+                return 'react-core';
+              }
             }
           },
         },

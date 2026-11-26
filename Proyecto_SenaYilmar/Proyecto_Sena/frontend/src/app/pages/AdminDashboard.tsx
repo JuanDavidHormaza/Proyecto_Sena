@@ -91,6 +91,8 @@ export const SENA_OFFICIAL_PROGRAMS = [
   "Diseño Gráfico",
 ];
 
+const TICKET_PAGE_SIZE = 8;
+
 // ─── Tipos ───────────────────────────────────────────────────────────────────
 type TabType = "overview" | "tickets" | "users" | "documents" | "subjects" | "analytics";
 type ExtendedDocument = Document & {
@@ -874,7 +876,7 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
   const { user: authUser, logout } = useAuth();
   const isSuperAdmin = authUser?.role === "superadmin";
 
-  function getInitialTab(): TabType  {
+  function getInitialTab(): TabType {
     if (initialTab && initialTab !== "requests") return initialTab;
     const params = new URLSearchParams(location.search);
     const tabParam = params.get("tab") as TabType;
@@ -882,55 +884,19 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
       return tabParam;
     }
     return "overview";
-  };
+  }
 
+  // ─── 1. TODOS LOS ESTADOS (useState y useRef) AL INICIO ESTRICTO (TDZ FIX) ───
   const [activeTab, setActiveTab] = useState<TabType>(getInitialTab);
-
-  useEffect(() => {
-    if (location.pathname.includes("solicitudes")) {
-      navigate("/admin", { replace: true });
-    } else if (initialTab && initialTab !== "requests") {
-      setActiveTab(initialTab);
-    }
-  }, [location.pathname, initialTab, navigate]);
-
-  function handleTabChange(tabId: TabType) {
-    setActiveTab(tabId);
-    if (location.pathname.includes("solicitudes")) {
-      navigate("/admin", { replace: true });
-    }
-  };
-
-  // Popover de notificaciones del Header
   const [showNotificationPopover, setShowNotificationPopover] = useState(false);
   const notificationRef = useRef<HTMLDivElement>(null);
   const mobileNotificationRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    function handleClickOutside(e: MouseEvent) {
-      const target = e.target as Node;
-      if (
-        notificationRef.current && !notificationRef.current.contains(target) &&
-        mobileNotificationRef.current && !mobileNotificationRef.current.contains(target)
-      ) {
-        setShowNotificationPopover(false);
-      }
-    };
-    if (showNotificationPopover) {
-      document.addEventListener("mousedown", handleClickOutside);
-    }
-    return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
-    };
-  }, [showNotificationPopover]);
-
 
   const [users, setUsers] = useState<User[]>([]);
   const [documents, setDocuments] = useState<ExtendedDocument[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [testResults, setTestResults] = useState<api.ApiTestResult[]>([]);
   const [isLoading, setIsLoading] = useState(false);
-
 
   // Estados para Mesa de Ayuda (Tickets de Soporte / PQRS)
   const [supportTickets, setSupportTickets] = useState<api.ApiSupportTicket[]>([]);
@@ -942,58 +908,23 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
   const [ticketNewStatus, setTicketNewStatus] = useState<string>("ABIERTO");
   const [isUpdatingTicket, setIsUpdatingTicket] = useState<boolean>(false);
   const [ticketCurrentPage, setTicketCurrentPage] = useState<number>(1);
-  const ticketPageSize = 8;
+  const ticketPageSize = TICKET_PAGE_SIZE;
 
   // Estados para filtros avanzados y paginación de usuarios
   const [filterUserStatus, setFilterUserStatus] = useState<string>("all");
   const [userCurrentPage, setUserCurrentPage] = useState<number>(1);
   const [userPageSize, setUserPageSize] = useState<number | "all">(50);
   const [serverMetrics, setServerMetrics] = useState<api.AdminMetrics | null>(null);
-
   const [apiError, setApiError] = useState<string | null>(null);
+
+  // Modales y formularios de edición de usuario
   const [showEditDataModal, setShowEditDataModal] = useState(false);
   const [editUserData, setEditUserData] = useState({ id: "", name: "", email: "", phone_num: "", role: "", program: "" });
-
-
-
-  async function handleUpdateTicketStatus(ticketId: number) {
-    setIsUpdatingTicket(true);
-    try {
-      await api.updateSupportTicket(ticketId, {
-        status: ticketNewStatus,
-        admin_notes: ticketAdminNotes,
-      });
-      toast.success("Estado del ticket actualizado correctamente");
-      setSelectedTicket(null);
-      await loadDataFromApi();
-    } catch (err: any) {
-      toast.error(err?.message || "Error al actualizar el ticket");
-    } finally {
-      setIsUpdatingTicket(false);
-    }
-  };
-
-  // Modal states
+  const [userToDelete, setUserToDelete] = useState<User | null>(null);
+  const [isDeletingUser, setIsDeletingUser] = useState(false);
+  const [updatingUserRoleId, setUpdatingUserRoleId] = useState<string | null>(null);
   const [showUserModal, setShowUserModal] = useState(false);
   const [showEditUserModal, setShowEditUserModal] = useState(false);
-  const [showSubjectModal, setShowSubjectModal] = useState(false);
-  const [showUploadModal, setShowUploadModal] = useState(false);
-  const [showDictionaryExplorerModal, setShowDictionaryExplorerModal] = useState(false);
-  const [dictModalTab, setDictModalTab] = useState<"vocab" | "videos">("vocab");
-  const [programVideos, setProgramVideos] = useState<api.ProgramVideo[]>([]);
-  const [selectedLightboxDoc, setSelectedLightboxDoc] = useState<LightboxDocItem | null>(null);
-  const [selectedAdminProgram, setSelectedAdminProgram] = useState<string>("ADSO");
-
-  useEffect(() => {
-    if (showDictionaryExplorerModal) {
-      api.getProgramVideos(selectedAdminProgram).then((vids) => {
-        if (vids && vids.length > 0) {
-          setProgramVideos(vids);
-        }
-      });
-    }
-  }, [showDictionaryExplorerModal, selectedAdminProgram]);
-
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [filterRole, setFilterRole] = useState<string>("all");
@@ -1012,8 +943,19 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
   });
   const [showPasswordInModal, setShowPasswordInModal] = useState(false);
   const [isCreatingUser, setIsCreatingUser] = useState(false);
-  const [userModalError, setUserModalError] = useState("");  
+  const [userModalError, setUserModalError] = useState("");
+
+  // Modales de Diccionarios y Asignaturas
+  const [showSubjectModal, setShowSubjectModal] = useState(false);
+  const [showUploadModal, setShowUploadModal] = useState(false);
+  const [showDictionaryExplorerModal, setShowDictionaryExplorerModal] = useState(false);
+  const [dictModalTab, setDictModalTab] = useState<"vocab" | "videos">("vocab");
+  const [programVideos, setProgramVideos] = useState<api.ProgramVideo[]>([]);
+  const [selectedLightboxDoc, setSelectedLightboxDoc] = useState<LightboxDocItem | null>(null);
+  const [selectedAdminProgram, setSelectedAdminProgram] = useState<string>("ADSO");
+  const [openedSubjectId, setOpenedSubjectId] = useState<string | null>("ADSO");
   const [newSubject, setNewSubject] = useState({ name: "", description: "", color: "#39A900" });
+
   const [uploadForm, setUploadForm] = useState({
     file: null as File | null,
     imageFile: null as File | null,
@@ -1033,36 +975,13 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
     isUploading: false,
   });
 
-  function resetUploadForm() {
-    setUploadForm({
-      file: null,
-      imageFile: null,
-      audioFile: null,
-      word: "",
-      image: null,
-      audio: null,
-      video: null,
-      subjectId: "Speaking",
-      program: selectedAdminProgram || "ADSO",
-      previewUrl: "",
-      imagePreviewUrl: "",
-      audioPreviewUrl: "",
-      definition: "",
-      synonyms: "",
-      level: "A1",
-      isUploading: false,
-    });
-  };
+  // Estados de Filtros de Documentos (MOVIDOS AL INICIO DESDE LÍNEA 1559)
+  const [filterDocSubject, setFilterDocSubject] = useState("all");
+  const [filterDocLevel, setFilterDocLevel] = useState("all");
+  const [filterDocCompetence, setFilterDocCompetence] = useState("all");
+  const [searchDocTerm, setSearchDocTerm] = useState("");
 
-  // Estado para gestión y apertura de diccionarios por programa
-  const [openedSubjectId, setOpenedSubjectId] = useState<string | null>("ADSO");
-
-  function handleLogout() {
-    logout();
-    navigate("/");
-  };
-
-  // ── Cargar datos ──────────────────────────────────────────────────────────
+  // ─── 2. FUNCIONES DE CARGA ESTÁNDAR (async function) DECLARADAS ANTES DE EFECTOS ───
   async function loadDataFromApi() {
     setIsLoading(true);
     setApiError(null);
@@ -1158,13 +1077,107 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
       setTestResults([]);
     }
     setIsLoading(false);
-  };
+  }
 
-  useEffect(() => { loadDataFromApi(); }, []);
+  async function fetchStats() {
+    return loadDataFromApi();
+  }
 
-  // ── Handlers con API real ─────────────────────────────────────────────────
-  const [userToDelete, setUserToDelete] = useState<User | null>(null);
-  const [isDeletingUser, setIsDeletingUser] = useState(false);
+  async function fetchUsers() {
+    return loadDataFromApi();
+  }
+
+  // ─── 3. EFECTOS (useEffect) POSTERIORES A LAS DECLARACIONES ──────────────────
+  useEffect(() => {
+    loadDataFromApi();
+  }, []);
+
+  useEffect(() => {
+    if (location.pathname.includes("solicitudes")) {
+      navigate("/admin", { replace: true });
+    } else if (initialTab && initialTab !== "requests") {
+      setActiveTab(initialTab);
+    }
+  }, [location.pathname, initialTab, navigate]);
+
+  useEffect(() => {
+    function handleClickOutside(e: MouseEvent) {
+      const target = e.target as Node;
+      if (
+        notificationRef.current && !notificationRef.current.contains(target) &&
+        mobileNotificationRef.current && !mobileNotificationRef.current.contains(target)
+      ) {
+        setShowNotificationPopover(false);
+      }
+    }
+    if (showNotificationPopover) {
+      document.addEventListener("mousedown", handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, [showNotificationPopover]);
+
+  useEffect(() => {
+    if (showDictionaryExplorerModal) {
+      api.getProgramVideos(selectedAdminProgram).then((vids) => {
+        if (vids && vids.length > 0) {
+          setProgramVideos(vids);
+        }
+      });
+    }
+  }, [showDictionaryExplorerModal, selectedAdminProgram]);
+
+  // ─── 4. HANDLERS Y CONTROLADORES DE EVENTOS ──────────────────────────────────
+  function handleTabChange(tabId: TabType) {
+    setActiveTab(tabId);
+    if (location.pathname.includes("solicitudes")) {
+      navigate("/admin", { replace: true });
+    }
+  }
+
+  function handleLogout() {
+    logout();
+    navigate("/");
+  }
+
+  async function handleUpdateTicketStatus(ticketId: number) {
+    setIsUpdatingTicket(true);
+    try {
+      await api.updateSupportTicket(ticketId, {
+        status: ticketNewStatus,
+        admin_notes: ticketAdminNotes,
+      });
+      toast.success("Estado del ticket actualizado correctamente");
+      setSelectedTicket(null);
+      await loadDataFromApi();
+    } catch (err: any) {
+      toast.error(err?.message || "Error al actualizar el ticket");
+    } finally {
+      setIsUpdatingTicket(false);
+    }
+  }
+
+  function resetUploadForm() {
+    setUploadForm({
+      file: null,
+      imageFile: null,
+      audioFile: null,
+      word: "",
+      image: null,
+      audio: null,
+      video: null,
+      subjectId: "Speaking",
+      program: selectedAdminProgram || "ADSO",
+      previewUrl: "",
+      imagePreviewUrl: "",
+      audioPreviewUrl: "",
+      definition: "",
+      synonyms: "",
+      level: "A1",
+      isUploading: false,
+    });
+  }
 
   async function handleConfirmDeleteUser() {
     if (!userToDelete) return;
@@ -1181,14 +1194,14 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
     } finally {
       setIsDeletingUser(false);
     }
-  };
+  }
 
   function handleDeleteUser(userId: string) {
     const target = users.find(u => u.id === userId);
     if (target) {
       setUserToDelete(target);
     }
-  };
+  }
 
   async function handleToggleUserStatus(userId: string) {
     const target = users.find(u => u.id === userId);
@@ -1197,50 +1210,54 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
       toast.error("No es posible desactivar tu propia cuenta o un Super Administrador");
       return;
     }
-
     const previousStatus = target.status;
     const nextStatus = previousStatus === "active" ? "inactive" : "active";
     const nextIsActive = nextStatus === "active";
 
-    // 1. Actualización optimista inmediata en 0 milisegundos sin loaders ni recarga de tabla
+    // Actualización optimista inmediata
     setUsers(prev =>
       prev.map(u => (u.id === userId ? { ...u, status: nextStatus, is_active: nextIsActive } : u))
     );
 
     try {
-      // 2. Petición en segundo plano: PATCH /api/users/<id>/ con { "is_active": nuevo_estado }
       await api.updateUser(userId, { is_active: nextIsActive } as any);
       toast.success("Estado actualizado", "Éxito");
     } catch (err: any) {
-      // 3. Reversión si falló la API
       setUsers(prev =>
         prev.map(u => (u.id === userId ? { ...u, status: previousStatus, is_active: previousStatus === "active" } : u))
       );
       toast.error(err?.message || "No se pudo actualizar el estado del usuario");
     }
-  };
+  }
 
   async function handleChangeUserRole(userId: string, newRole: string) {
     const target = users.find(u => u.id === userId);
     if (!target) return;
-    const lowerRole = newRole.toLowerCase();
-    const normFrontend = lowerRole.includes('aprendiz') || lowerRole === 'student' ? 'student' : lowerRole.includes('instructor') || lowerRole === 'teacher' ? 'teacher' : 'admin';
-    if (target.role === normFrontend) return;
-    if (target.role === "superadmin" || userId === authUser?.id) {
-      toast.error("No es posible modificar el rol del Super Administrador o tu propia cuenta");
+    const currentRole = (target.role || "APRENDIZ").toUpperCase();
+    if (currentRole === "SUPERADMIN" || target.role === "superadmin") {
+      toast.error("No es posible modificar el rol del Super Administrador");
+      return;
+    }
+    if (userId === authUser?.id) {
+      toast.error("No puedes modificar tu propio rol institucional");
       return;
     }
 
     const previousRole = target.role;
     const previousRoles = target.roles;
 
-    // 1. Actualización optimista inmediata en 0 milisegundos
+    const normFrontend = 
+      newRole === "APRENDIZ" || newRole.toLowerCase() === "student" ? "student" :
+      newRole === "INSTRUCTOR" || newRole.toLowerCase() === "teacher" ? "teacher" : "admin";
+
+    // 1. Actualización optimista inmediata
     setUsers(prev =>
       prev.map(u => (u.id === userId ? { ...u, role: normFrontend as any, roles: [newRole] } : u))
     );
+    setUpdatingUserRoleId(userId);
 
     try {
-      // 2. Dispara PATCH /api/admin/users/{id}/ con guardado en PostgreSQL de inmediato
+      // 2. Dispara PATCH /api/admin/users/{id}/ con { role: newRole }
       await api.updateUser(userId, { role: newRole } as any);
       toast.success(`Rol institucional actualizado a ${newRole} en PostgreSQL`, "Rol Actualizado");
     } catch (err: any) {
@@ -1249,8 +1266,10 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
         prev.map(u => (u.id === userId ? { ...u, role: previousRole, roles: previousRoles } : u))
       );
       toast.error(err?.message || "Error al actualizar rol del usuario");
+    } finally {
+      setUpdatingUserRoleId(null);
     }
-  };
+  }
 
   function canAdminManageUser(targetUser: User): boolean {
     return isSuperAdmin || targetUser.role === "teacher" || targetUser.role === "student";
@@ -1268,10 +1287,8 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
     if (!canEditUserPermissions(user)) return;
     setSelectedUser(user);
     setShowEditUserModal(true);
-  };
+  }
 
-
-  // Abre el modal con los datos del usuario
   function handleEditUserData(user: User) {
     setEditUserData({
       id: user.id,
@@ -1282,15 +1299,13 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
       program: user.program || "",
     });
     setShowEditDataModal(true);
-  };
+  }
 
-  // Guarda los cambios con actualización optimista inmediata
   async function handleSaveUserData(e: React.FormEvent) {
     e.preventDefault();
     const targetId = editUserData.id;
     const previousUsers = users;
 
-    // Actualización optimista local en 0ms
     setUsers(prev =>
       prev.map(u =>
         u.id === targetId
@@ -1320,17 +1335,15 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
       setUsers(previousUsers);
       toast.error(err?.message || "Error al actualizar usuario");
     }
-  };
+  }
 
-
-  
   function handleSaveUserPermissions(permissions: UserPermissions) {
     if (selectedUser) {
       setUsers(users.map(u => u.id === selectedUser.id ? { ...u, permissions } : u));
       setShowEditUserModal(false);
       setSelectedUser(null);
     }
-  };
+  }
 
   function handleGeneratePassword() {
     const charsUpper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -1347,7 +1360,7 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
     setNewUser((prev) => ({ ...prev, password: gen }));
     setShowPasswordInModal(true);
     toast.success("Contraseña temporal generada exitosamente", "Seguridad");
-  };
+  }
 
   async function handleAddUser(e: React.FormEvent) {
     e.preventDefault();
@@ -1387,7 +1400,6 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
 
       const roleBackend = ROLE_TO_BACKEND[newUser.role] || "APRENDIZ";
 
-      // 1. Crear el usuario en backend mediante el endpoint administrativo
       try {
         await api.createUser({
           email: newUser.email.trim().toLowerCase(),
@@ -1403,7 +1415,6 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
           ficha: newUser.ficha.trim(),
         } as any);
       } catch (createErr: any) {
-        // Fallback a register si el endpoint administrativo no responde
         const regRes = await api.register({
           email: newUser.email.trim().toLowerCase(),
           password: newUser.password,
@@ -1440,7 +1451,7 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
     } finally {
       setIsCreatingUser(false);
     }
-  };
+  }
 
   function handleAddSubject(e: React.FormEvent) {
     e.preventDefault();
@@ -1448,15 +1459,15 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
     setSubjects([...subjects, subject]);
     setShowSubjectModal(false);
     setNewSubject({ name: "", description: "", color: "#39A900" });
-  };
+  }
 
   function handleDeleteSubject(subjectId: string) {
     if (confirm("¿Eliminar esta competencia evaluada?")) setSubjects(subjects.filter(s => s.id !== subjectId));
-  };
+  }
 
   function handleFileSelect(file: File) {
     setUploadForm({ ...uploadForm, file, previewUrl: URL.createObjectURL(file) });
-  };
+  }
 
   async function handleFileUpload(e: React.FormEvent) {
     e.preventDefault();
@@ -1470,19 +1481,16 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
       let uploadedImageUrl: string | undefined = uploadForm.imagePreviewUrl && !uploadForm.imagePreviewUrl.startsWith("blob:") ? uploadForm.imagePreviewUrl : undefined;
       let uploadedAudioUrl: string | undefined = uploadForm.audioPreviewUrl && !uploadForm.audioPreviewUrl.startsWith("blob:") ? uploadForm.audioPreviewUrl : undefined;
 
-      // 1. Subida de imagen a dictionary-images
       if (uploadForm.imageFile) {
         const uploadRes = await api.uploadMediaFile(uploadForm.imageFile, 'dictionary-images');
         uploadedImageUrl = uploadRes.url;
       }
 
-      // 2. Subida de audio a dictionary-audios
       if (uploadForm.audioFile) {
         const uploadRes = await api.uploadMediaFile(uploadForm.audioFile, 'dictionary-audios');
         uploadedAudioUrl = uploadRes.url;
       }
 
-      // 3. Fallback si se utilizó el campo genérico
       if (uploadForm.file) {
         const cat = getFileCategory(uploadForm.file.name);
         let bucket: 'dictionary-images' | 'dictionary-audios' | 'dictionary-videos' = 'dictionary-images';
@@ -1494,7 +1502,6 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
         else if (cat === 'image' || cat === 'document') uploadedImageUrl = uploadRes.url;
       }
 
-      // 4. Registro del término y multimedia en base de datos PostgreSQL
       await api.createDocument({
         name: wordText,
         wordId: wordText,
@@ -1508,7 +1515,6 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
         imageUrl: uploadedImageUrl,
       });
 
-      // 5. Recargar documentos desde backend
       await loadDataFromApi();
       setShowUploadModal(false);
       resetUploadForm();
@@ -1516,7 +1522,7 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
       alert("Error al subir archivo: " + (err.message || err.detail || err));
       setUploadForm(prev => ({ ...prev, isUploading: false }));
     }
-  };
+  }
 
   async function handleDeleteDocument(docId: string) {
     if (!confirm("¿Eliminar este documento del diccionario?")) return;
@@ -1526,7 +1532,7 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
     } catch (err: any) {
       alert("Error al eliminar documento: " + (err.message || err.detail || err));
     }
-  };
+  }
 
   function handleEditDocument(doc: any) {
     setUploadForm({
@@ -1548,18 +1554,12 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
       isUploading: false,
     });
     setShowUploadModal(true);
-  };
+  }
 
   function handleAssignSubject(docId: string, subjectId: string) {
     const subject = subjects.find(s => s.id === subjectId);
     setDocuments(documents.map(d => d.id === docId ? { ...d, subjectId: subjectId || null, subjectName: subject?.name || "Sin asignar" } : d));
-  };
-
-  // ── Filtros ───────────────────────────────────────────────────────────────
-  const [filterDocSubject, setFilterDocSubject] = useState("all");
-  const [filterDocLevel, setFilterDocLevel] = useState("all");
-  const [filterDocCompetence, setFilterDocCompetence] = useState("all");
-  const [searchDocTerm, setSearchDocTerm] = useState("");
+  }
 
   function handleOpenAsignatura(asigId: string) {
     setFilterDocCompetence(asigId);
@@ -1569,7 +1569,7 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
         element.scrollIntoView({ behavior: "smooth" });
       }
     }, 50);
-  };
+  }
 
   function handleAddTermToAsignatura(asigId: string) {
     setUploadForm(prev => ({
@@ -1578,11 +1578,11 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
       program: selectedAdminProgram || "ADSO",
     }));
     setShowUploadModal(true);
-  };
+  }
 
   function handleEditAsignatura(asigName: string) {
     alert(`Edición de la competencia '${asigName}'. En este modo puedes actualizar los descriptores pedagógicos asociados.`);
-  };
+  }
 
   async function handleDeleteAsignatura(asigId: string) {
     const asigConfig = SYSTEM_ASIGNATURAS.find(a => a.id === asigId);
@@ -1599,7 +1599,7 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
         alert("Error al eliminar términos de la competencia: " + (err.message || err.detail || err));
       }
     }
-  };
+  }
 
   // Alias para retrocompatibilidad
   const handleOpenCompetence = handleOpenAsignatura;
@@ -1607,6 +1607,7 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
   const handleManageCompetence = handleEditAsignatura;
   const handleDeleteCompetenceWords = handleDeleteAsignatura;
 
+  // ─── 5. VALORES CALCULADOS Y DERIVADOS ───────────────────────────────────────
   const filteredUsers = users.filter((u) => {
     const term = searchTerm.toLowerCase().trim();
     const matchSearch =
@@ -1663,8 +1664,6 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
     return matchCat && matchSub && matchLvl && matchComp && matchSearch;
   });
 
-
-  // Conteo institucional de diccionarios (programas técnicos creados, ej. 1 si es ADSO)
   const uniqueDictionariesCount = (() => {
     const progs = new Set(documents.map(d => (d.program || d.subjectId || "ADSO").trim()).filter(Boolean));
     return progs.size > 0 ? progs.size : (subjects.length > 0 ? subjects.length : 1);
@@ -1721,7 +1720,6 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
     { label: "Aprendices Activos", value: activeStudents, icon: Users, color: "warning", trend: `${stats.students} total`, up: true },
     { label: "Tasa de Aprobacion", value: `${approvalRate}%`, icon: Zap, color: "destructive", trend: `${passedTests}/${testResults.length}`, up: approvalRate >= 60 },
   ];
-
 
   const tabs = [
     { id: "overview",   label: "Resumen",                 icon: BarChart3 },
@@ -2346,52 +2344,79 @@ export default function AdminDashboard({ initialTab }: AdminDashboardProps = {})
                                 </span>
                               </td>
                               <td className="py-3.5 px-5 whitespace-nowrap">
-                                {isSelf || isTargetSuperAdmin ? (
-                                  <span
-                                    className={`rounded-full px-3 py-1 text-xs font-semibold inline-flex items-center gap-1.5 opacity-90 cursor-not-allowed ${ROLE_COLORS[user.role] || 'bg-slate-100 text-slate-600'}`}
-                                    title={isSelf ? "Tu cuenta activa (No modificable)" : "Super Administrador (Protegido)"}
-                                  >
-                                    <span className="w-1.5 h-1.5 rounded-full bg-current opacity-70" />
-                                    {ROLE_LABELS[user.role] || user.role}
-                                  </span>
-                                ) : (
-                                  <div className="relative inline-block text-left">
-                                    <select
-                                      value={user.role === 'student' ? 'APRENDIZ' : user.role === 'teacher' ? 'INSTRUCTOR' : user.role === 'admin' ? 'ADMINISTRADOR' : (user.role || '').toUpperCase()}
-                                      onChange={(e) => handleChangeUserRole(user.id, e.target.value)}
-                                      className={`rounded-full pl-3 pr-7 py-1 text-xs font-semibold cursor-pointer transition-all border border-slate-200 hover:border-slate-300 shadow-2xs focus:outline-none focus:ring-2 focus:ring-[#39A900]/40 ${ROLE_COLORS[user.role] || 'bg-slate-100 text-slate-600'}`}
-                                      title="Cambiar rol institucional"
+                                {(() => {
+                                  const currentRole = (user.role || 'APRENDIZ').toUpperCase();
+                                  const isProtectedSuperAdmin = currentRole === 'SUPERADMIN' || user.role === 'superadmin';
+                                  const isRowUpdating = updatingUserRoleId === user.id;
+                                  const selectValue = 
+                                    user.role === 'student' || currentRole === 'APRENDIZ' ? 'APRENDIZ' :
+                                    user.role === 'teacher' || currentRole === 'INSTRUCTOR' ? 'INSTRUCTOR' :
+                                    user.role === 'admin' || currentRole === 'ADMIN' || currentRole === 'ADMINISTRADOR' ? 'ADMINISTRADOR' :
+                                    currentRole;
+
+                                  return isSelf || isProtectedSuperAdmin ? (
+                                    <span
+                                      className={`rounded-full px-3 py-1 text-xs font-semibold inline-flex items-center gap-1.5 opacity-90 cursor-not-allowed ${ROLE_COLORS[user.role] || 'bg-slate-100 text-slate-600'}`}
+                                      title={isSelf ? "Tu cuenta activa (No modificable)" : "Super Administrador (Protegido)"}
                                     >
-                                      <option value="APRENDIZ">Aprendiz</option>
-                                      <option value="INSTRUCTOR">Instructor</option>
-                                      <option value="ADMINISTRADOR">Administrador</option>
-                                    </select>
-                                    <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 pointer-events-none opacity-60" />
-                                  </div>
-                                )}
-                              </td>
-                              <td className="py-3.5 px-5">
-                                {user.programs && user.programs.length > 0 ? (
-                                  <div className="flex flex-wrap gap-1.5 max-w-[280px]">
-                                    {user.programs.map((p, idx) => (
-                                      <span
-                                        key={idx}
-                                        className="inline-flex items-center gap-1 bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 px-2 py-0.5 rounded-md text-xs font-medium border border-slate-200/60"
-                                        title={`${p.name}${p.ficha_code ? ` (Ficha: ${p.ficha_code})` : ''}`}
+                                      <span className="w-1.5 h-1.5 rounded-full bg-current opacity-70" />
+                                      {ROLE_LABELS[user.role] || user.role}
+                                    </span>
+                                  ) : (
+                                    <div className="relative inline-flex items-center text-left">
+                                      <select
+                                        value={selectValue}
+                                        disabled={currentRole === 'SUPERADMIN' || isProtectedSuperAdmin || isRowUpdating}
+                                        onChange={(e) => handleChangeUserRole(user.id, e.target.value)}
+                                        className="rounded-lg pl-3 pr-8 py-1.5 text-xs font-semibold cursor-pointer transition-all border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 hover:border-slate-400 shadow-xs focus:outline-none focus:ring-2 focus:ring-[#39A900] disabled:opacity-50 disabled:cursor-not-allowed appearance-none"
+                                        title="Cambiar rol institucional"
                                       >
-                                        <span className="truncate max-w-[160px]">{p.name}</span>
-                                        {p.ficha_code && (
-                                          <span className="font-mono text-[10px] bg-white dark:bg-slate-700 px-1 py-0.2 rounded text-emerald-700 dark:text-emerald-400 font-semibold border border-slate-200 dark:border-slate-600">
-                                            {p.ficha_code}
+                                        <option value="APRENDIZ">APRENDIZ</option>
+                                        <option value="INSTRUCTOR">INSTRUCTOR</option>
+                                        <option value="ADMINISTRADOR">ADMINISTRADOR</option>
+                                      </select>
+                                      <div className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
+                                        {isRowUpdating ? (
+                                          <div className="w-3.5 h-3.5 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin" />
+                                        ) : (
+                                          <ChevronDown className="w-3.5 h-3.5 opacity-60 text-slate-500" />
+                                        )}
+                                      </div>
+                                    </div>
+                                  );
+                                })()}
+                              </td>
+                              <td className="py-3.5 px-5 whitespace-nowrap">
+                                {user.programs && user.programs.length > 0 ? (
+                                  <div className="flex items-center gap-1.5 max-w-[280px]">
+                                    <span className="text-xs text-slate-700 dark:text-slate-200 font-medium truncate max-w-[180px]" title={user.programs[0].name}>
+                                      {user.programs[0].name}
+                                    </span>
+                                    {user.programs[0].ficha_code && (
+                                      <span className="font-mono text-[10px] bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 px-1.5 py-0.5 rounded font-semibold border border-emerald-200 dark:border-emerald-800 shrink-0">
+                                        {user.programs[0].ficha_code}
+                                      </span>
+                                    )}
+                                  </div>
+                                ) : (
+                                  (() => {
+                                    const progRaw = user.program || "—";
+                                    const match = progRaw.match(/(.*?)(?:\s*[-–]?\s*Ficha\s*[:#-]?\s*(\d+)|$)/i);
+                                    const name = match && match[1] && match[1].trim() ? match[1].trim() : progRaw;
+                                    const ficha = match && match[2] ? match[2] : null;
+                                    return (
+                                      <div className="flex items-center gap-1.5 max-w-[280px]">
+                                        <span className="text-xs text-slate-700 dark:text-slate-200 font-medium truncate max-w-[180px]" title={progRaw}>
+                                          {name}
+                                        </span>
+                                        {ficha && (
+                                          <span className="font-mono text-[10px] bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 px-1.5 py-0.5 rounded font-semibold border border-emerald-200 dark:border-emerald-800 shrink-0">
+                                            {ficha}
                                           </span>
                                         )}
-                                      </span>
-                                    ))}
-                                  </div>
-                                ) : (
-                                  <span className="text-xs text-slate-600 dark:text-slate-300 font-medium truncate max-w-[200px] inline-block" title={user.program || "Sin asignar"}>
-                                    {user.program || "—"}
-                                  </span>
+                                      </div>
+                                    );
+                                  })()
                                 )}
                               </td>
                               <td className="py-3.5 px-5 whitespace-nowrap">

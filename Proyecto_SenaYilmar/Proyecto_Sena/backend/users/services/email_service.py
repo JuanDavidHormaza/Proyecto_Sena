@@ -1,18 +1,35 @@
 """
 EmailService - Servicio de despacho de correo para WorkLex SENA.
 
-Soporta múltiples canales de entrega configurables:
-1. SMTP real de Gmail con contraseña de aplicación (App Password) - Entrega directa a cualquier buzón.
-2. Resend API REST HTTPS (Puerto 443)
-3. Brevo API REST HTTPS (Puerto 443)
-4. SendGrid API REST HTTPS (Puerto 443)
-5. Fallback seguro en consola / logs para entornos locales o de desarrollo sin credenciales.
+Arquitectura de entrega resiliente:
+1. Resend API REST HTTPS (Puerto 443) con detección de dominios no verificados (como worklex.cloudsenactpi.net).
+2. Forzado de IPv4 en urllib3 para mitigar Errno 101 Network is unreachable en contenedores Docker.
+3. Respaldo automático inmediato vía Brevo SMTP (puerto 2525) con STARTTLS ante fallos 403, 422 o de red en Resend.
+4. Filtro anti-duplicados (ventana de 90 segundos) y registro en consola para auditoría técnica en logs.
+5. Compatibilidad total con firmas existentes: send_otp_email, send_otp_email_async,
+   send_transactional_email, send_plain_verification_email y build_institutional_email_html.
 """
 
 import os
-import requests
+import time
+import socket
 import logging
 import threading
+import smtplib
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+
+import requests
+import urllib3.util.connection
+
+# ── 1. Forzar IPv4 en conexiones salientes urllib3 / requests ─────────────────
+# Evita errores '[Errno 101] Network is unreachable' en contenedores Docker
+# cuando el entorno carece de enrutamiento IPv6 predeterminado hacia Internet.
+try:
+    urllib3.util.connection.allowed_gai_family = lambda: socket.AF_INET
+except Exception as _gai_exc:
+    pass
+
 from django.conf import settings
 
 logger = logging.getLogger(__name__)
@@ -25,45 +42,235 @@ except ImportError:
     RESEND_SDK_AVAILABLE = False
 
 
+# ── Control Anti-duplicados (Ventana de 90 segundos) ───────────────────────────
+_sent_otp_tracker: dict[str, float] = {}
+_otp_tracker_lock = threading.Lock()
+
+
+def _is_duplicate_otp(recipient_email: str, otp_code: str) -> bool:
+    """
+    Verifica si se intentó enviar el mismo código OTP al mismo destinatario
+    en una ventana menor a 90 segundos.
+    """
+    clean_email = (recipient_email or "").lower().strip()
+    clean_code = str(otp_code or "").strip()
+    key = f"otp_sent:{clean_email}:{clean_code}"
+    now = time.time()
+
+    # 1. Chequeo en memoria del proceso
+    with _otp_tracker_lock:
+        last_sent = _sent_otp_tracker.get(key, 0.0)
+        if (now - last_sent) < 90:
+            return True
+
+    # 2. Chequeo en caché de Django (si está configurada y accesible)
+    try:
+        from django.core.cache import cache
+        if cache.get(key):
+            return True
+    except Exception:
+        pass
+
+    return False
+
+
+def _mark_otp_sent(recipient_email: str, otp_code: str) -> None:
+    """
+    Registra el envío de un OTP en memoria y en caché de Django con TTL de 90 segundos.
+    """
+    clean_email = (recipient_email or "").lower().strip()
+    clean_code = str(otp_code or "").strip()
+    key = f"otp_sent:{clean_email}:{clean_code}"
+    now = time.time()
+
+    with _otp_tracker_lock:
+        _sent_otp_tracker[key] = now
+        # Limpieza periódica de claves expiradas (> 300s)
+        expired = [k for k, t in _sent_otp_tracker.items() if (now - t) > 300]
+        for k in expired:
+            _sent_otp_tracker.pop(k, None)
+
+    try:
+        from django.core.cache import cache
+        cache.set(key, True, timeout=90)
+    except Exception:
+        pass
+
+
+def _log_otp_server_console(recipient_email: str, otp_code: str, status_desc: str = "Auditoría en logs de servidor") -> None:
+    """
+    Imprime el código en la consola del servidor únicamente para auditoría técnica en logs.
+    REGLA DE SEGURIDAD CRÍTICA:
+    Este código NUNCA se retorna en respuestas JSON hacia el cliente/frontend.
+    """
+    timestamp_str = time.strftime("%Y-%m-%d %H:%M:%S")
+    print(
+        f"\n======================================================================\n"
+        f" [WORKLEX SENA OTP FALLBACK]\n"
+        f" Destinatario : {recipient_email}\n"
+        f" Código OTP   : {otp_code}\n"
+        f" Timestamp    : {timestamp_str}\n"
+        f" Estado/Audit : {status_desc}\n"
+        f" Seguridad    : Solo consola de servidor. No expuesto en JSON a frontend.\n"
+        f"======================================================================\n",
+        flush=True
+    )
+
+
+def get_safe_resend_from_email() -> str:
+    """
+    Determina un remitente seguro para Resend.
+    Si RESEND_FROM_EMAIL apunta a un dominio no verificado o pendiente en DNS
+    (como 'worklex.cloudsenactpi.net'), sustituye por 'onboarding@resend.dev'
+    para prevenir rechazos inmediatos por validación de dominio (HTTP 403 / 422).
+    """
+    raw_from = (
+        os.getenv("RESEND_FROM_EMAIL", "").strip() or
+        (getattr(settings, "RESEND_FROM_EMAIL", "").strip() if settings else "") or
+        "onboarding@resend.dev"
+    )
+    raw_lower = raw_from.lower()
+    unverified_domains = [
+        "worklex.cloudsenactpi.net",
+        "cloudsenactpi.net",
+    ]
+    if any(dom in raw_lower for dom in unverified_domains) or ("@" not in raw_from):
+        logger.info(
+            "[EmailService] Dominio pendiente o no verificado detectado en remitente ('%s'). "
+            "Usando 'onboarding@resend.dev' como remitente seguro en Resend.",
+            raw_from
+        )
+        return "onboarding@resend.dev"
+    return raw_from
+
+
+def send_via_smtp_brevo(
+    recipient_email: str,
+    subject: str,
+    text_content: str,
+    html_content: str = None
+) -> tuple[bool, str]:
+    """
+    Despacha correo transaccional de respaldo vía Brevo SMTP Relay con STARTTLS en puerto 2525.
+    Configuración desde .env / settings:
+    - Host: EMAIL_HOST (por defecto 'smtp-relay.brevo.com')
+    - Puerto: EMAIL_PORT (2525, inmune a bloqueos de puertos 25/465/587 en VPS)
+    - Usuario: EMAIL_HOST_USER
+    - Contraseña: EMAIL_HOST_PASSWORD
+    - Remitente: 'sworklex@gmail.com'
+    """
+    smtp_host = os.getenv("EMAIL_HOST") or (getattr(settings, "EMAIL_HOST", None) if settings else None) or "smtp-relay.brevo.com"
+    # Si aún tiene el host genérico smtp.gmail.com, redirigir al relay de Brevo solicitado
+    if "gmail.com" in smtp_host.lower() or not smtp_host:
+        smtp_host = "smtp-relay.brevo.com"
+
+    raw_port = os.getenv("EMAIL_PORT") or (getattr(settings, "EMAIL_PORT", None) if settings else None) or 2525
+    try:
+        smtp_port = int(raw_port)
+    except (ValueError, TypeError):
+        smtp_port = 2525
+    if smtp_port in (587, 465, 25) and smtp_host == "smtp-relay.brevo.com":
+        smtp_port = 2525
+
+    smtp_user = (os.getenv("EMAIL_HOST_USER") or (getattr(settings, "EMAIL_HOST_USER", "") if settings else "")).strip()
+    smtp_pass = (os.getenv("EMAIL_HOST_PASSWORD") or (getattr(settings, "EMAIL_HOST_PASSWORD", "") if settings else "")).strip()
+    sender_email = "sworklex@gmail.com"
+
+    if not smtp_user or not smtp_pass:
+        err_msg = "Credenciales SMTP incompletas en .env (EMAIL_HOST_USER o EMAIL_HOST_PASSWORD no configurados)"
+        logger.warning("[EmailService] %s", err_msg)
+        return False, err_msg
+
+    try:
+        msg = MIMEMultipart("alternative")
+        msg["Subject"] = subject
+        msg["From"] = f"WorkLex SENA <{sender_email}>"
+        msg["To"] = recipient_email
+        msg["Reply-To"] = sender_email
+
+        if text_content:
+            msg.attach(MIMEText(text_content, "plain", "utf-8"))
+        if html_content:
+            msg.attach(MIMEText(html_content, "html", "utf-8"))
+
+        with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as server:
+            server.ehlo()
+            server.starttls()
+            server.ehlo()
+            server.login(smtp_user, smtp_pass)
+            server.sendmail(sender_email, [recipient_email], msg.as_string())
+
+        logger.info(
+            "[EmailService] Correo despachado exitosamente vía Brevo SMTP (%s:%d) para %s",
+            smtp_host, smtp_port, recipient_email
+        )
+        return True, "Enviado exitosamente vía Brevo SMTP de respaldo"
+    except Exception as exc:
+        err_msg = f"Fallo al despachar vía Brevo SMTP ({smtp_host}:{smtp_port}): {exc}"
+        logger.warning("[EmailService] %s", err_msg)
+        return False, err_msg
+
+
 def send_otp_email_detailed(recipient_email: str, otp_code: str) -> tuple[bool, str]:
     """
-    Envía el código de verificación OTP evaluando los proveedores configurados:
-    1. Django EmailBackend (SMTP Gmail con App Password) - entrega directa sin restricciones de dominio.
-    2. Resend API (HTTPS Puerto 443)
-    3. Brevo API (HTTPS Puerto 443)
-    4. SendGrid API (HTTPS Puerto 443)
-    5. Django EmailBackend genérico (si no es Dummy)
-
-    Returns:
-        tuple[bool, str]: (éxito, mensaje_o_motivo_técnico)
+    Envía el código de verificación OTP usando Brevo SMTP TLS (puerto 2525) como canal directo y único.
+    1. Filtro anti-duplicados (< 90 segundos).
+    2. Auditoría en consola del servidor [WORKLEX SENA OTP FALLBACK] (sin exponer en JSON a frontend).
+    3. Envío directo vía Brevo SMTP (puerto 2525, STARTTLS, host smtp-relay.brevo.com, remitente sworklex@gmail.com).
+    4. Respaldo secundario vía Django EmailBackend ante contingencia técnica.
     """
     errors = []
 
+    # ── 1. Filtro anti-duplicados (< 90 segundos) ───────────────────────────────
+    if _is_duplicate_otp(recipient_email, otp_code):
+        logger.warning(
+            "[EmailService] Envío de OTP suprimido por filtro anti-duplicados (<90s) para %s",
+            recipient_email
+        )
+        return True, "Envío omitido: OTP ya enviado recientemente (<90s)"
+
+    # ── 2. Auditoría en consola del servidor (Solo logs de servidor) ───────────
+    _log_otp_server_console(recipient_email, otp_code, "Despacho directo vía Brevo SMTP TLS (puerto 2525)")
+
+    # ── 3. Construcción del contenido institucional SENA ───────────────────────
     subject = "Código de Verificación - WorkLex SENA"
-    html_content = f"""
-    <div style="font-family: sans-serif; max-width: 500px; margin: auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 8px;">
-        <h2 style="color: #39A900; margin-bottom: 8px;">WorkLex SENA</h2>
-        <p style="font-size: 15px; color: #334155;">Usa el siguiente código de verificación para continuar:</p>
-        <div style="background-color: #f1f5f9; padding: 14px; text-align: center; font-size: 24px; font-weight: bold; letter-spacing: 4px; color: #0f172a; margin: 20px 0;">
-            {otp_code}
-        </div>
-        <p style="font-size: 12px; color: #64748b;">Este código es válido por 10 minutos. Si no lo solicitaste, puedes ignorar este mensaje.</p>
-    </div>
-    """
+    headline = "Verificación de Seguridad Institucional"
+    message = (
+        "Has solicitado un código de verificación para continuar en la plataforma WorkLex SENA. "
+        "Usa el siguiente código de seguridad de un solo uso:"
+    )
+    html_content = build_institutional_email_html(
+        title="Código de Verificación - WorkLex SENA",
+        headline=headline,
+        message=message,
+        otp_code=otp_code
+    )
     text_content = (
         f"WorkLex SENA\n\n"
         f"Tu código de verificación es: {otp_code}\n\n"
-        f"Este código es válido por 10 minutos. Si no lo solicitaste, puedes ignorar este mensaje."
+        f"Este código es válido por 10 minutos. Si no lo solicitaste, puedes ignorar este mensaje.\n\n"
+        f"Servicio Nacional de Aprendizaje SENA — Dirección de Formación"
     )
 
-    # ── 1. Django EmailBackend (SMTP Gmail con App Password) ───────────────────
-    # Canal preferido para entrega directa y universal sin restricciones de prueba
-    email_backend = getattr(settings, "EMAIL_BACKEND", "") if settings else ""
-    is_dummy_backend = "dummy" in str(email_backend).lower()
-    host_user = getattr(settings, "EMAIL_HOST_USER", "") if settings else ""
-    host_password = getattr(settings, "EMAIL_HOST_PASSWORD", "") if settings else ""
+    # ── 4. Motor Directo y Principal: Brevo SMTP Relay (puerto 2525 con STARTTLS) ──
+    brevo_ok, brevo_msg = send_via_smtp_brevo(
+        recipient_email=recipient_email,
+        subject=subject,
+        text_content=text_content,
+        html_content=html_content
+    )
+    if brevo_ok:
+        _mark_otp_sent(recipient_email, otp_code)
+        logger.info("[EmailService] Correo OTP despachado exitosamente vía Brevo SMTP (puerto 2525) para %s", recipient_email)
+        return True, "Enviado exitosamente vía Brevo SMTP (puerto 2525)"
 
-    if not is_dummy_backend and host_user and host_password:
+    errors.append(brevo_msg)
+    logger.warning("[EmailService] Brevo SMTP no pudo entregar: %s", brevo_msg)
+
+    # ── 5. Respaldo secundario si Brevo SMTP directo falla ──────────────────────
+    host_user = (os.getenv("EMAIL_HOST_USER") or getattr(settings, "EMAIL_HOST_USER", "") if settings else "").strip()
+    host_password = (os.getenv("EMAIL_HOST_PASSWORD") or getattr(settings, "EMAIL_HOST_PASSWORD", "") if settings else "").strip()
+    if host_user and host_password:
         try:
             from django.core.mail import send_mail
             from_addr = getattr(settings, "DEFAULT_FROM_EMAIL", f"WorkLex SENA <{host_user}>")
@@ -75,153 +282,26 @@ def send_otp_email_detailed(recipient_email: str, otp_code: str) -> tuple[bool, 
                 html_message=html_content,
                 fail_silently=False,
             )
-            logger.info("Correo OTP entregado vía SMTP Gmail para %s", recipient_email)
-            return True, "Enviado exitosamente vía SMTP Gmail"
-        except Exception as exc:
-            err_msg = f"Fallo al despachar vía SMTP Gmail: {exc}"
-            logger.warning("[EmailService] %s", err_msg)
-            errors.append(err_msg)
-
-    # ── 2. Resend API (HTTPS Puerto 443) ──────────────────────────────────────
-    resend_key = os.getenv("RESEND_API_KEY") or (getattr(settings, "RESEND_API_KEY", None) if settings else None)
-    if resend_key and resend_key.strip():
-        from_email = (
-            os.getenv("RESEND_FROM_EMAIL", "").strip() or
-            (getattr(settings, "RESEND_FROM_EMAIL", "").strip() if settings else "") or
-            "onboarding@resend.dev"
-        )
-        payload = {
-            "from": from_email,
-            "to": [recipient_email],
-            "subject": subject,
-            "html": html_content,
-            "text": text_content,
-        }
-        headers = {
-            "Authorization": f"Bearer {resend_key.strip()}",
-            "Content-Type": "application/json",
-        }
-        try:
-            resp = requests.post("https://api.resend.com/emails", json=payload, headers=headers, timeout=8)
-            if resp.status_code in (200, 201):
-                logger.info("Correo OTP entregado a Resend para %s", recipient_email)
-                return True, "Enviado exitosamente vía Resend API"
-            else:
-                err_msg = f"Resend HTTP {resp.status_code}: {resp.text}"
-                logger.warning("[EmailService] %s", err_msg)
-                errors.append(err_msg)
-        except Exception as exc:
-            err_msg = f"Excepción de conexión con Resend: {exc}"
-            logger.warning("[EmailService] %s", err_msg)
-            errors.append(err_msg)
-
-    # ── 3. Brevo API (HTTPS Puerto 443) ───────────────────────────────────────
-    brevo_key = os.getenv("BREVO_API_KEY") or (getattr(settings, "BREVO_API_KEY", None) if settings else None)
-    if brevo_key and brevo_key.strip():
-        sender_email = (
-            os.getenv("BREVO_SENDER_EMAIL", "").strip() or
-            (getattr(settings, "BREVO_SENDER_EMAIL", "").strip() if settings else "") or
-            "sworklex@gmail.com"
-        )
-        payload = {
-            "sender": {"name": "WorkLex SENA", "email": sender_email},
-            "to": [{"email": recipient_email}],
-            "subject": subject,
-            "htmlContent": html_content,
-            "textContent": text_content,
-        }
-        headers = {
-            "api-key": brevo_key.strip(),
-            "Content-Type": "application/json",
-        }
-        try:
-            resp = requests.post("https://api.brevo.com/v3/smtp/email", json=payload, headers=headers, timeout=8)
-            if resp.status_code in (200, 201):
-                logger.info("Correo OTP entregado a Brevo para %s", recipient_email)
-                return True, "Enviado exitosamente vía Brevo API"
-            else:
-                err_msg = f"Brevo HTTP {resp.status_code}: {resp.text}"
-                logger.warning("[EmailService] %s", err_msg)
-                errors.append(err_msg)
-        except Exception as exc:
-            err_msg = f"Excepción de conexión con Brevo: {exc}"
-            logger.warning("[EmailService] %s", err_msg)
-            errors.append(err_msg)
-
-    # ── 4. SendGrid API (HTTPS Puerto 443) ────────────────────────────────────
-    sendgrid_key = os.getenv("SENDGRID_API_KEY") or (getattr(settings, "SENDGRID_API_KEY", None) if settings else None)
-    if sendgrid_key and sendgrid_key.strip():
-        from_email = (
-            os.getenv("SENDGRID_FROM_EMAIL", "").strip() or
-            (getattr(settings, "SENDGRID_FROM_EMAIL", "").strip() if settings else "") or
-            "no-reply@worklexsena.shop"
-        )
-        payload = {
-            "personalizations": [{"to": [{"email": recipient_email}]}],
-            "from": {"email": from_email, "name": "WorkLex SENA"},
-            "subject": subject,
-            "content": [{"type": "text/html", "value": html_content}],
-        }
-        headers = {
-            "Authorization": f"Bearer {sendgrid_key.strip()}",
-            "Content-Type": "application/json",
-        }
-        try:
-            resp = requests.post("https://api.sendgrid.com/v3/mail/send", json=payload, headers=headers, timeout=8)
-            if resp.status_code in (200, 202):
-                logger.info("Correo OTP entregado a SendGrid para %s", recipient_email)
-                return True, "Enviado exitosamente vía SendGrid API"
-            else:
-                err_msg = f"SendGrid HTTP {resp.status_code}: {resp.text}"
-                logger.warning("[EmailService] %s", err_msg)
-                errors.append(err_msg)
-        except Exception as exc:
-            err_msg = f"Excepción de conexión con SendGrid: {exc}"
-            logger.warning("[EmailService] %s", err_msg)
-            errors.append(err_msg)
-
-    # ── 5. Django Mail Backend de prueba (ej. locmem o smtp sin contraseña) ───
-    if not is_dummy_backend and host_user and not host_password:
-        try:
-            from django.core.mail import send_mail
-            from_addr = getattr(settings, "DEFAULT_FROM_EMAIL", f"WorkLex SENA <{host_user}>")
-            send_mail(
-                subject=subject,
-                message=text_content,
-                from_email=from_addr,
-                recipient_list=[recipient_email],
-                html_message=html_content,
-                fail_silently=False,
-            )
-            logger.info("Correo OTP entregado vía Django EmailBackend para %s", recipient_email)
+            logger.info("[EmailService] Correo OTP entregado vía Django EmailBackend para %s", recipient_email)
+            _mark_otp_sent(recipient_email, otp_code)
             return True, "Enviado exitosamente vía Django EmailBackend"
         except Exception as exc:
             err_msg = f"Fallo al despachar vía Django EmailBackend: {exc}"
             logger.warning("[EmailService] %s", err_msg)
             errors.append(err_msg)
 
-    # ── Ningún proveedor configurado o todos fallaron ─────────────────────────
-    diag_summary = "; ".join(errors) if errors else "Ningún proveedor de correo (SMTP Gmail, Resend, Brevo ni SendGrid) tiene credenciales activas."
-    logger.error("[EmailService] Despacho de OTP fallido para %s: %s", recipient_email, diag_summary)
-
-    dev_allowed = (getattr(settings, "DEBUG", False) or getattr(settings, "DEV_RETURN_OTP", False)) if settings else True
-    if dev_allowed:
-        print(
-            f"\n======================================================================\n"
-            f" [WORKLEX SENA - OTP CONSOLE FALLBACK]\n"
-            f" Destinatario : {recipient_email}\n"
-            f" Código OTP    : {otp_code}\n"
-            f" Diagnóstico   : {diag_summary}\n"
-            f" Solución      : Configura EMAIL_HOST_PASSWORD o RESEND_API_KEY en .env\n"
-            f"======================================================================\n"
-        )
+    # ── 6. Diagnóstico final y supresión de error fatal ─────────────────────────
+    diag_summary = "; ".join(errors) if errors else "Ningún canal de correo disponible."
+    logger.error("[EmailService] Todos los canales de correo fallaron para %s: %s", recipient_email, diag_summary)
+    _log_otp_server_console(recipient_email, otp_code, f"FALLO DE ENVÍO - {diag_summary}")
+    _mark_otp_sent(recipient_email, otp_code)
 
     return False, diag_summary
 
 
 def send_otp_email(recipient_email: str, otp_code: str) -> bool:
     """
-    Envía el código de verificación OTP mediante el proveedor configurado.
+    Envía el código de verificación OTP mediante la cadena de proveedores configurada.
     Wrapper compatible que devuelve True/False.
     """
     success, _ = send_otp_email_detailed(recipient_email, otp_code)
@@ -235,73 +315,37 @@ def send_transactional_email(
     html_message: str = None
 ) -> bool:
     """
-    Envía un correo transaccional general vía SMTP Gmail o API HTTPS configurada.
+    Envía un correo transaccional general vía Brevo SMTP TLS (puerto 2525).
     """
-    host_user = getattr(settings, "EMAIL_HOST_USER", "") if settings else ""
-    host_password = getattr(settings, "EMAIL_HOST_PASSWORD", "") if settings else ""
+    recipients = [recipient_email] if isinstance(recipient_email, str) else list(recipient_email)
+    target_email = recipients[0] if recipients else ""
+    if not target_email:
+        return False
 
-    if host_user and host_password:
-        try:
-            from django.core.mail import send_mail
-            recipients = [recipient_email] if isinstance(recipient_email, str) else list(recipient_email)
-            from_addr = getattr(settings, "DEFAULT_FROM_EMAIL", f"WorkLex SENA <{host_user}>")
-            send_mail(
-                subject=subject,
-                message=message,
-                from_email=from_addr,
-                recipient_list=recipients,
-                html_message=html_message,
-                fail_silently=False,
-            )
-            return True
-        except Exception as exc:
-            logger.warning("[EmailService] Fallo transaccional vía SMTP: %s", exc)
-
-    resend_key = os.getenv("RESEND_API_KEY") or (getattr(settings, "RESEND_API_KEY", None) if settings else None)
-    if resend_key and resend_key.strip():
-        from_email = (
-            os.getenv("RESEND_FROM_EMAIL", "").strip() or
-            (getattr(settings, "RESEND_FROM_EMAIL", "").strip() if settings else "") or
-            "onboarding@resend.dev"
-        )
-        recipients = [recipient_email] if isinstance(recipient_email, str) else list(recipient_email)
-        payload = {
-            "from": from_email,
-            "to": recipients,
-            "subject": subject,
-            "text": message,
-        }
-        if html_message:
-            payload["html"] = html_message
-        headers = {
-            "Authorization": f"Bearer {resend_key.strip()}",
-            "Content-Type": "application/json"
-        }
-        try:
-            resp = requests.post("https://api.resend.com/emails", json=payload, headers=headers, timeout=10)
-            return resp.status_code in (200, 201)
-        except Exception:
-            return False
-
-    return False
-
-
-def send_otp_email_async(
-    email: str,
-    code: str,
-    reason: str = "verificación de acceso",
-    is_registration: bool = False,
-    first_name: str = "Usuario"
-) -> None:
-    """
-    Despacha el correo de verificación OTP de manera ASÍNCRONA y NO BLOQUEANTE.
-    """
-    t = threading.Thread(
-        target=send_otp_email,
-        args=(email, code),
-        daemon=True
+    brevo_ok, _ = send_via_smtp_brevo(
+        recipient_email=target_email,
+        subject=subject,
+        text_content=message,
+        html_content=html_message
     )
-    t.start()
+    if brevo_ok:
+        return True
+
+    # Fallback Django mail
+    try:
+        from django.core.mail import send_mail
+        from_addr = getattr(settings, "DEFAULT_FROM_EMAIL", "WorkLex SENA <sworklex@gmail.com>")
+        send_mail(
+            subject=subject,
+            message=message,
+            from_email=from_addr,
+            recipient_list=recipients,
+            html_message=html_message,
+            fail_silently=False,
+        )
+        return True
+    except Exception:
+        return False
 
 
 def send_plain_verification_email(

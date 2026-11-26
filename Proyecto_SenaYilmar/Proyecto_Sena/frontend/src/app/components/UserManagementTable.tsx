@@ -141,70 +141,68 @@ export const UserManagementTable: FC<UserManagementTableProps> = ({
 
                 {/* Columna 3: Rol (Select interactivo real persistente en PostgreSQL) */}
                 <td className="py-3.5 px-4 whitespace-nowrap">
-                  {isSelf || isTargetSuperAdmin ? (
-                    <span
-                      className={`rounded-full px-3 py-1 text-xs font-semibold inline-flex items-center gap-1.5 opacity-90 cursor-not-allowed ${
-                        USER_ROLE_COLORS[user.role] || "bg-muted text-muted-foreground"
-                      }`}
-                      title={isSelf ? "Tu cuenta activa (No modificable)" : "SuperAdmin (Protegido)"}
-                    >
-                      {renderUserRoleIcon(user.role)}
-                      <span>{USER_ROLE_LABELS[user.role] || user.role}</span>
-                    </span>
-                  ) : (
-                    <div className="relative inline-flex items-center text-left">
-                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
-                        {renderUserRoleIcon(user.role)}
-                      </span>
-                      <select
-                        value={user.role}
-                        onChange={(e) => onRoleChange(user.id, e.target.value as UserRole)}
-                        className={`rounded-full pl-8 pr-7 py-1 text-xs font-semibold cursor-pointer transition-all border border-slate-200/80 dark:border-slate-700/80 hover:border-black/20 dark:hover:border-white/20 shadow-2xs focus:outline-none focus:ring-2 focus:ring-[#39A900]/40 ${
-                          USER_ROLE_COLORS[user.role] || "bg-muted text-muted-foreground"
-                        }`}
-                        title="Cambiar rol institucional en PostgreSQL"
+                  {(() => {
+                    const currentRole = (user.role || 'APRENDIZ').toUpperCase();
+                    const isProtectedSuperAdmin = currentRole === 'SUPERADMIN' || user.role === 'superadmin';
+                    const selectVal = 
+                      user.role === 'student' || currentRole === 'APRENDIZ' ? 'APRENDIZ' :
+                      user.role === 'teacher' || currentRole === 'INSTRUCTOR' ? 'INSTRUCTOR' :
+                      user.role === 'admin' || currentRole === 'ADMIN' || currentRole === 'ADMINISTRADOR' ? 'ADMINISTRADOR' :
+                      currentRole;
+
+                    return isSelf || isProtectedSuperAdmin ? (
+                      <span
+                        className="rounded-full px-3 py-1 text-xs font-semibold inline-flex items-center gap-1.5 opacity-90 cursor-not-allowed bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300"
+                        title={isSelf ? "Tu cuenta activa (No modificable)" : "SuperAdmin (Protegido)"}
                       >
-                        <option value="student">Aprendiz</option>
-                        <option value="teacher">Instructor</option>
-                        <option value="admin">Administrador</option>
-                      </select>
-                      <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 pointer-events-none opacity-60" />
-                    </div>
-                  )}
+                        {renderUserRoleIcon(user.role)}
+                        <span>{USER_ROLE_LABELS[user.role] || user.role}</span>
+                      </span>
+                    ) : (
+                      <div className="relative inline-flex items-center text-left">
+                        <select
+                          value={selectVal}
+                          disabled={currentRole === 'SUPERADMIN' || isProtectedSuperAdmin}
+                          onChange={(e) => onRoleChange(user.id, e.target.value as any)}
+                          className="rounded-lg pl-3 pr-8 py-1.5 text-xs font-semibold cursor-pointer transition-all border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 hover:border-slate-400 shadow-xs focus:outline-none focus:ring-2 focus:ring-[#39A900] disabled:opacity-50 disabled:cursor-not-allowed appearance-none"
+                          title="Cambiar rol institucional en PostgreSQL"
+                        >
+                          <option value="APRENDIZ">APRENDIZ</option>
+                          <option value="INSTRUCTOR">INSTRUCTOR</option>
+                          <option value="ADMINISTRADOR">ADMINISTRADOR</option>
+                        </select>
+                        <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 pointer-events-none opacity-60 text-slate-500" />
+                      </div>
+                    );
+                  })()}
                 </td>
 
-                {/* Columna 4: Programa / Ficha agrupados en una sola fila con Badges */}
-                <td className="py-3.5 px-4">
+                {/* Columna 4: Programa / Ficha en una sola línea compacta */}
+                <td className="py-3.5 px-4 whitespace-nowrap">
                   {programsList.length > 0 ? (
-                    <div className="flex flex-wrap gap-1.5 max-w-[260px]">
-                      {programsList.map((p: any, idx: number) => (
-                        <span
-                          key={idx}
-                          className="inline-flex items-center gap-1 bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 px-2 py-0.5 rounded-md text-xs font-medium border border-slate-200/60"
-                          title={`${p.name}${p.ficha_code ? ` (Ficha: ${p.ficha_code})` : ""}`}
-                        >
-                          <span className="truncate max-w-[150px]">{p.name}</span>
-                          {p.ficha_code && (
-                            <span className="font-mono text-[10px] bg-white dark:bg-slate-700 px-1 py-0.2 rounded text-emerald-700 dark:text-emerald-400 font-semibold border border-slate-200 dark:border-slate-600">
-                              {p.ficha_code}
-                            </span>
-                          )}
+                    <div className="flex items-center gap-1.5 max-w-[280px]">
+                      <span className="text-xs text-slate-700 dark:text-slate-200 font-medium truncate max-w-[180px]" title={programsList[0].name}>
+                        {programsList[0].name}
+                      </span>
+                      {programsList[0].ficha_code && (
+                        <span className="font-mono text-[10px] bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 px-1.5 py-0.5 rounded font-semibold border border-emerald-200 dark:border-emerald-800 shrink-0">
+                          {programsList[0].ficha_code}
                         </span>
-                      ))}
+                      )}
                     </div>
                   ) : (
                     (() => {
                       const { programName, fichaNumber } = parseUserProgramAndFicha(user.program);
                       return (
-                        <div className="flex flex-wrap gap-1.5 max-w-[240px]" title={user.program || "Sin asignar"}>
-                          <span className="inline-flex items-center gap-1 bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 px-2 py-0.5 rounded-md text-xs font-medium border border-slate-200/60">
-                            <span className="truncate max-w-[150px]">{programName}</span>
-                            {fichaNumber && (
-                              <span className="font-mono text-[10px] bg-white dark:bg-slate-700 px-1 py-0.2 rounded text-emerald-700 dark:text-emerald-400 font-semibold border border-slate-200 dark:border-slate-600">
-                                {fichaNumber}
-                              </span>
-                            )}
+                        <div className="flex items-center gap-1.5 max-w-[280px]">
+                          <span className="text-xs text-slate-700 dark:text-slate-200 font-medium truncate max-w-[180px]" title={user.program || "Sin asignar"}>
+                            {programName}
                           </span>
+                          {fichaNumber && (
+                            <span className="font-mono text-[10px] bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 px-1.5 py-0.5 rounded font-semibold border border-emerald-200 dark:border-emerald-800 shrink-0">
+                              {fichaNumber}
+                            </span>
+                          )}
                         </div>
                       );
                     })()

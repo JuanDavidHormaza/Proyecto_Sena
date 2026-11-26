@@ -1364,22 +1364,24 @@ class UserViewSet(viewsets.ViewSet):
 
         # 1. Mutación de Rol
         if 'role' in request.data:
-            new_role_raw = str(request.data.get('role', '')).strip().lower()
-            role_mapping = {
-                'superadmin': 'SUPERADMIN',
-                'super administrador': 'SUPERADMIN',
-                'admin': 'ADMIN',
-                'administrador': 'ADMIN',
-                'teacher': 'INSTRUCTOR',
-                'instructor': 'INSTRUCTOR',
-                'student': 'APRENDIZ',
-                'aprendiz': 'APRENDIZ',
-                'monitor': 'MONITOR',
+            new_role = str(request.data.get('role', '')).strip().upper()
+            role_map = {
+                'APRENDIZ': 'APRENDIZ',
+                'STUDENT': 'APRENDIZ',
+                'INSTRUCTOR': 'INSTRUCTOR',
+                'TEACHER': 'INSTRUCTOR',
+                'ADMINISTRADOR': 'ADMIN',
+                'ADMIN': 'ADMIN',
             }
-            backend_role = role_mapping.get(new_role_raw) or ROLE_MAP_REVERSE.get(new_role_raw, new_role_raw.upper())
+            if new_role not in role_map:
+                return Response(
+                    {'error': f"Rol no válido: '{new_role}'. Debe ser uno de: ['APRENDIZ', 'INSTRUCTOR', 'ADMINISTRADOR']"},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            backend_role = role_map[new_role]
             
             # Regla de Oro: Prohibido modificar o degradar al Super Administrador o la propia cuenta activa
-            if is_target_superadmin and backend_role != 'SUPERADMIN':
+            if is_target_superadmin:
                 return Response(
                     {'error': 'No se puede modificar ni degradar el rol de un Super Administrador'},
                     status=status.HTTP_403_FORBIDDEN
@@ -1391,9 +1393,20 @@ class UserViewSet(viewsets.ViewSet):
                 )
 
             user.role_id = backend_role
-            user.save(update_fields=['role_id'])
+            if hasattr(user, 'role'):
+                try:
+                    user.role = backend_role
+                except Exception:
+                    pass
+            user.save()
             if getattr(user, 'person', None):
                 User.objects.filter(person=user.person).update(role_id=backend_role)
+                if hasattr(user.person, 'role'):
+                    try:
+                        user.person.role = backend_role
+                        user.person.save(update_fields=['role'])
+                    except Exception:
+                        pass
 
         # 2. Estado Activo / Inactivo (is_active o status)
         if 'is_active' in request.data or 'status' in request.data:
