@@ -1042,7 +1042,7 @@ export function AdminDashboard({ initialTab }: AdminDashboardProps = {}) {
   };
 
   // ── Cargar datos ──────────────────────────────────────────────────────────
-  const loadDataFromApi = async () => {
+  async function loadDataFromApi() {
     setIsLoading(true);
     setApiError(null);
     try {
