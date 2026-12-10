@@ -75,3 +75,35 @@ Para reiniciar desde cero eliminando volúmenes temporales:
 ```bash
 docker compose down -v
 ```
+
+---
+
+## 📚 Documentación
+
+Toda la documentación del proyecto está en la carpeta [`docs/`](docs/).
+
+### Documentación técnica
+
+| Documento | Descripción |
+| :--- | :--- |
+| [Arquitectura Técnica](docs/WorkLex_Arquitectura_Tecnica_SENA.docx) | Arquitectura y diseño técnico del sistema |
+| [Manual Técnico](docs/Manual_Tecnico_Worklex.docx) | Guía técnica de instalación y operación |
+| [Guía de Configuración del Proxy](docs/1%20WorkLex_Proxy_Guia_Tecnica_Configuracion.docx) | Configuración del proxy inverso (Nginx / WAF) |
+| [Informe de Estructura y Diccionario de Datos](docs/Informe%20estructura%20y%20diccionario%20de%20datos%20WorkLex.docx) | Estructura de la base de datos |
+| [Diccionario de Datos](docs/Diccionario%20de%20datos%20WorkLex.xlsx) | Detalle de tablas y campos |
+
+### Documentación de usuario
+
+| Documento | Descripción |
+| :--- | :--- |
+| [Manual de Usuario](docs/Manual%20de%20Usuario%20WorkLex.docx) | Guía de uso para usuarios finales |
+
+### Gestión del proyecto
+
+| Documento | Descripción |
+| :--- | :--- |
+| [Proyecto I+D+i](docs/1.%20Proyectos%20de%20I+D+i%20-%20Worklex.docx) | Formato del proyecto de investigación, desarrollo e innovación |
+| [Historias Épicas](docs/1.Historias%20epicas.xlsx) | Épicas del proyecto |
+| [Plantilla de Historias de Usuario](docs/2.Plantilla%20Historias%20Usuario.xlsx) | Historias de usuario |
+| [Backlog del Producto](docs/3.%20Backlog+del+Producto.xlsx) | Backlog priorizado |
+| [Checklist de Historias](docs/4.%20CheckList_Historias-COMPLETADO.xlsx) | Verificación de historias completadas |
